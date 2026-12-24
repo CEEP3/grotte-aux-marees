@@ -2,7 +2,7 @@
 shader_type spatial;
 render_mode blend_mix, cull_disabled, specular_schlick_ggx;
 
-uniform vec4 couleur : source_color = vec4(0.03, 0.24, 0.31, 0.58);
+uniform vec4 couleur : source_color = vec4(0.03, 0.24, 0.31, 0.45);
 uniform vec3 lueur : source_color = vec3(0.12, 0.55, 0.55);
 
 varying vec3 pos_monde;

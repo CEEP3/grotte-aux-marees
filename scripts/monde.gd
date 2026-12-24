@@ -17,6 +17,8 @@ var _filaments: MeshInstance3D
 var _mat_filament: ShaderMaterial
 var _noeuds := {}          ## id → Node3D
 var _version := -1
+var _version_carte := -1
+var _decor: Node3D
 var _objets := {}          ## type d'objet → MultiMeshInstance3D
 var _spores: CPUParticles3D
 var _env: Environment
@@ -31,9 +33,7 @@ func _init(s: Simulation) -> void:
 
 func _ready() -> void:
 	_faire_ambiance()
-	_faire_terrain()
-	_faire_cristaux()
-	_faire_stalagmites()
+	_faire_decor()
 	_faire_eau()
 	_mat_filament = ShaderMaterial.new()
 	_mat_filament.shader = load("res://shaders/filament.gdshader")
@@ -48,6 +48,7 @@ func _ready() -> void:
 func changer_sim(s: Simulation) -> void:
 	sim = s
 	_version = -1
+	_faire_decor()
 	for id in _noeuds:
 		_noeuds[id].queue_free()
 	_noeuds.clear()
@@ -198,9 +199,31 @@ func _couleur(c: Vector2i) -> Color:
 		0: base = Color("2c3c47")
 		1: base = Color("3f4757")
 		_: base = Color("4e5264")
-	if sim.a_gisement(c):
-		base = base.lerp(Color("6a4a32"), 0.55)
+	match sim.sorte_gisement(c):
+		1: base = base.lerp(Color("6a4a32"), 0.55)
+		2: base = base.lerp(Color("5a3534"), 0.6)
+		3: base = base.lerp(Color("5f7078"), 0.5)
 	return base.lightened((_bruit(c) - 0.5) * 0.08)
+
+
+## Le sol, les cristaux, les pointes de roche et les lumières des galeries : refait quand une galerie s'ouvre.
+func _faire_decor() -> void:
+	_version_carte = sim.version_carte
+	if _decor:
+		_decor.queue_free()
+	_decor = Node3D.new()
+	add_child(_decor)
+	_faire_terrain()
+	_faire_cristaux()
+	_faire_stalagmites()
+	for g in [[2, Vector3(9, 2.4, 29), Color("ff9a72"), 0.9, 10.0], [3, Vector3(24, 2.0, 31), Color("8fd8ff"), 1.8, 11.0]]:
+		if sim.galerie_ouverte(g[0]):
+			var o := OmniLight3D.new()
+			o.position = g[1]
+			o.light_color = g[2]
+			o.light_energy = g[3]
+			o.omni_range = g[4]
+			_decor.add_child(o)
 
 
 func _faire_terrain() -> void:
@@ -233,10 +256,11 @@ func _faire_terrain() -> void:
 					Vector3(a.x, haut_n, a.z), Vector3(v.x, 0, v.y), col.darkened(0.15), bas)
 	_terrain = MeshInstance3D.new()
 	_terrain.mesh = st.commit()
-	_mat_terrain = ShaderMaterial.new()
-	_mat_terrain.shader = load("res://shaders/terrain.gdshader")
+	if _mat_terrain == null:
+		_mat_terrain = ShaderMaterial.new()
+		_mat_terrain.shader = load("res://shaders/terrain.gdshader")
 	_terrain.material_override = _mat_terrain
-	add_child(_terrain)
+	_decor.add_child(_terrain)
 
 
 ## Un quadrilatère a b c d (sens des aiguilles vu de devant), couleur « haut » sur a b et « bas » sur c d.
@@ -248,33 +272,57 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: V
 
 
 func _faire_cristaux() -> void:
+	var formes := {}
 	var prisme := CylinderMesh.new()
 	prisme.top_radius = 0.0
 	prisme.bottom_radius = 0.09
 	prisme.height = 0.38
 	prisme.radial_segments = 5
 	prisme.rings = 1
-	prisme.material = mat("cristal")
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = prisme
-	var liste: Array[Transform3D] = []
+	var p_cuivre := prisme.duplicate() as CylinderMesh
+	p_cuivre.material = mat("cristal")
+	var p_fer := prisme.duplicate() as CylinderMesh
+	p_fer.bottom_radius = 0.11
+	p_fer.radial_segments = 4
+	p_fer.material = mat("cristal_fer")
+	var coquille := SphereMesh.new()
+	coquille.radius = 0.12
+	coquille.height = 0.08
+	coquille.radial_segments = 10
+	coquille.rings = 4
+	coquille.material = mat("nacre")
+	formes[1] = p_cuivre
+	formes[2] = p_fer
+	formes[3] = coquille
+	var listes := {1: [], 2: [], 3: []}
 	for y in sim.haut:
 		for x in sim.larg:
 			var c := Vector2i(x, y)
-			if not sim.a_gisement(c):
+			var g := sim.sorte_gisement(c)
+			if g == 0:
 				continue
 			for k in 4:
 				var a := (x * 7 + y * 13 + k * 5) % 17
 				var off := Vector3(cos(a) * 0.3, 0, sin(a * 1.7) * 0.3)
-				var t := Transform3D(Basis(Vector3(sin(a), 0, cos(a)).normalized(), 0.35).scaled(Vector3.ONE * (0.7 + 0.12 * k)), centre(c) + off + Vector3(0, 0.12, 0))
-				liste.append(t)
-	mm.instance_count = liste.size()
-	for i in liste.size():
-		mm.set_instance_transform(i, liste[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
+				var t: Transform3D
+				if g == 3:
+					t = Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * (0.8 + 0.15 * k)), centre(c) + off + Vector3(0, 0.03, 0))
+				else:
+					t = Transform3D(Basis(Vector3(sin(a), 0, cos(a)).normalized(), 0.35).scaled(Vector3.ONE * (0.7 + 0.12 * k)), centre(c) + off + Vector3(0, 0.12, 0))
+				listes[g].append(t)
+	for g in listes:
+		var liste: Array = listes[g]
+		if liste.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = formes[g]
+		mm.instance_count = liste.size()
+		for i in liste.size():
+			mm.set_instance_transform(i, liste[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		_decor.add_child(mmi)
 
 
 ## Des pointes de roche sur les parois et quelques-unes au bord du sol, pour que la grotte ait l'air naturelle.
@@ -310,7 +358,7 @@ func _faire_stalagmites() -> void:
 		mm.set_instance_transform(i, liste[i])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	add_child(mmi)
+	_decor.add_child(mmi)
 
 
 func _faire_eau() -> void:
@@ -347,6 +395,25 @@ static func mat(nom: String) -> Material:
 		"turquoise":
 			m.albedo_color = Color("3de0d0"); m.emission_enabled = true; m.emission = Color("2fe6d2")
 			m.emission_energy_multiplier = 2.2
+		"cristal_fer":
+			m.albedo_color = Color("8a3b32"); m.emission_enabled = true; m.emission = Color("c2412c")
+			m.emission_energy_multiplier = 1.1; m.metallic = 0.5; m.roughness = 0.35
+		"nacre":
+			m.albedo_color = Color("eae2f2"); m.emission_enabled = true; m.emission = Color("b8c8ff")
+			m.emission_energy_multiplier = 0.9; m.metallic = 0.3; m.roughness = 0.15
+		"fer":
+			m.albedo_color = Color("6b4038"); m.roughness = 0.85; m.metallic = 0.3
+		"plaque":
+			m.albedo_color = Color("9fb0bf"); m.metallic = 0.9; m.roughness = 0.3
+		"circuit":
+			m.albedo_color = Color("2f8f58"); m.emission_enabled = true; m.emission = Color("63ff9a")
+			m.emission_energy_multiplier = 1.3
+		"lentille":
+			m.albedo_color = Color(0.6, 0.88, 1.0, 0.75); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.emission_enabled = true; m.emission = Color("7fd4ff"); m.emission_energy_multiplier = 1.6; m.roughness = 0.05
+		"lanterne":
+			m.albedo_color = Color("ffe9a0"); m.emission_enabled = true; m.emission = Color("ffe07a")
+			m.emission_energy_multiplier = 3.0
 		"tige":
 			m.albedo_color = Color("d9cdb4"); m.roughness = 0.8
 		"cuivre":
@@ -470,6 +537,35 @@ static func modele(type: String) -> Node3D:
 			n.add_child(_boite(Vector3(0.74, 0.46, 0.66), "laiton_sombre", Vector3(0, 0.23, 0)))
 			n.add_child(_boite(Vector3(0.78, 0.08, 0.7), "laiton", Vector3(0, 0.5, 0)))
 			n.add_child(_boite(Vector3(0.06, 0.2, 0.6), "turquoise", Vector3(0.38, 0.28, 0)))
+		"repartiteur":
+			n.add_child(_cylindre(0.3, 0.34, 0.16, "laiton_sombre", Vector3(0, 0.08, 0), 8))
+			rotor.position = Vector3(0, 0.24, 0)
+			rotor.add_child(_cylindre(0.12, 0.16, 0.14, "turquoise", Vector3.ZERO, 8))
+			for k in 4:
+				var bras := _boite(Vector3(0.36, 0.05, 0.06), "laiton")
+				bras.rotation.y = k * PI / 2
+				bras.position = Vector3(cos(k * PI / 2), 0, -sin(k * PI / 2)) * 0.18
+				rotor.add_child(bras)
+		"assembleur":
+			n.add_child(_boite(Vector3(0.86, 0.3, 0.86), "laiton_sombre", Vector3(0, 0.15, 0)))
+			n.add_child(_boite(Vector3(0.7, 0.08, 0.7), "laiton", Vector3(0, 0.34, 0)))
+			n.add_child(_sphere(0.17, "turquoise", Vector3(0, 0.5, 0)))
+			rotor.position = Vector3(0, 0.5, 0)
+			for k in 2:
+				var bras := _boite(Vector3(0.06, 0.06, 0.42), "laiton", Vector3(0, 0.12, 0))
+				bras.rotation.y = k * PI / 2
+				rotor.add_child(bras)
+				var pince := _cylindre(0.03, 0.05, 0.2, "laiton", Vector3(0, 0.02, 0.21).rotated(Vector3.UP, k * PI / 2), 6)
+				rotor.add_child(pince)
+		"nasse":
+			n.add_child(_cylindre(0.32, 0.32, 0.05, "laiton_sombre", Vector3(0, 0.03, 0), 10))
+			rotor.position = Vector3(0, 0.0, 0)
+			for k in 8:
+				var ang := k * TAU / 8.0
+				var barre := _cylindre(0.02, 0.02, 0.5, "laiton", Vector3(cos(ang) * 0.28, 0.27, sin(ang) * 0.28), 4)
+				rotor.add_child(barre)
+			rotor.add_child(_cylindre(0.3, 0.3, 0.04, "laiton", Vector3(0, 0.52, 0), 10))
+			rotor.add_child(_sphere(0.08, "nacre", Vector3(0, 0.15, 0), 0.6))
 		"coeur":
 			n.add_child(_cylindre(0.85, 0.95, 0.25, "pierre", Vector3(0, 0.12, 0), 8))
 			for k in 3:
@@ -486,7 +582,7 @@ static func modele(type: String) -> Node3D:
 	if rotor.get_child_count() > 0:
 		n.add_child(rotor)
 	# La flèche de sortie : on voit toujours où va ce que la machine produit.
-	if type in ["foreuse", "four", "bobineuse", "coffre"]:
+	if type in Simulation.AVEC_SORTIE:
 		var fleche := _cylindre(0.0, 0.1, 0.22, "turquoise", Vector3(0.5, 0.12, 0), 4)
 		fleche.rotation.z = -PI / 2
 		n.add_child(fleche)
@@ -564,6 +660,41 @@ func _faire_objets() -> void:
 				var b := BoxMesh.new()
 				b.size = Vector3(0.2, 0.08, 0.11)
 				forme = b
+			"fer":
+				var b := BoxMesh.new()
+				b.size = Vector3(0.13, 0.11, 0.13)
+				forme = b
+			"nacre":
+				var sp := SphereMesh.new()
+				sp.radius = 0.08
+				sp.height = 0.07
+				sp.radial_segments = 8
+				sp.rings = 3
+				forme = sp
+			"plaque":
+				var b := BoxMesh.new()
+				b.size = Vector3(0.22, 0.03, 0.16)
+				forme = b
+			"circuit":
+				var b := BoxMesh.new()
+				b.size = Vector3(0.17, 0.04, 0.17)
+				forme = b
+			"lentille":
+				var cy := CylinderMesh.new()
+				cy.top_radius = 0.1
+				cy.bottom_radius = 0.1
+				cy.height = 0.04
+				cy.radial_segments = 10
+				cy.rings = 1
+				forme = cy
+			"lanterne":
+				var cy := CylinderMesh.new()
+				cy.top_radius = 0.06
+				cy.bottom_radius = 0.08
+				cy.height = 0.2
+				cy.radial_segments = 8
+				cy.rings = 1
+				forme = cy
 			_:
 				var tr := TorusMesh.new()
 				tr.inner_radius = 0.04
@@ -589,6 +720,8 @@ func _faire_objets() -> void:
 func _process(delta: float) -> void:
 	if sim == null:
 		return
+	if sim.version_carte != _version_carte:
+		_faire_decor()
 	if sim.version != _version:
 		_synchroniser()
 	_eau.position.y = lerpf(_eau.position.y, sim.eau, minf(1.0, delta * 8.0))
@@ -630,6 +763,15 @@ func _animer(delta: float) -> void:
 			"bobineuse":
 				if marche:
 					rotor.rotation.z -= delta * 6.0
+			"assembleur":
+				if marche:
+					rotor.rotation.y += delta * 3.0
+					rotor.position.y = 0.5 + absf(sin(t * 5.0)) * 0.06
+			"repartiteur":
+				if marche:
+					rotor.rotation.y += delta * 4.0
+			"nasse":
+				rotor.position.y = sin(t * 2.0) * 0.03 if marche else 0.0
 			"moulin":
 				rotor.rotation.z -= delta * float(b.progres) * 0.8
 			"four":

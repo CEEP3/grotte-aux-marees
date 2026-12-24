@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="La Grotte aux marées"
-config/version="0.1.0"
+config/version="0.2.0"
 config/description="Un jeu d'usine dans une grotte marine, au rythme des marées."
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icone.svg"

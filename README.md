@@ -18,7 +18,7 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 | Z Q S D (W A S D) ou flèches | se déplacer (Maj = plus vite) |
 | A / E (Q / E), clic droit glissé | tourner la vue |
 | Molette, clic du milieu glissé | zoomer, déplacer la vue |
-| 1 à 6 | choisir un bâtiment |
+| 1 à 9 | choisir un bâtiment |
 | Clic gauche | construire (filament : cliquer et glisser) |
 | R (Maj + R) | tourner le bâtiment |
 | X | démolir (clic ou glisser) |
@@ -26,15 +26,17 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 | Clic droit, Échap | reposer l'outil ; Échap : menu |
 | H | aide |
 
-## Le lot 1
+## Le contenu (lots 1 et 2)
 
-- Une grotte de 34 × 22 cases sur trois étages, la mer à l'est.
+- Une grotte de 34 × 40 cases sur trois étages, la mer à l'est, et deux galeries qui s'ouvrent avec les objectifs :
+  la **Galerie du Fer** (au sec, loin du Cœur) et la **Lagune de nacre** (presque tout est bas).
 - La marée : 55 s basse, 20 s de montée, 55 s haute, 20 s de descente.
-- Bâtiments : filament, foreuse, four-champignon, bobineuse (débloquée par les objectifs), moulin à marée, coffre,
-  et le Cœur de la grotte.
+- Bâtiments : filament, foreuse, four-champignon, bobineuse, moulin à marée, coffre, répartiteur, assembleur,
+  nasse à nacre (la seule machine qui ne travaille que sous l'eau), et le Cœur de la grotte.
+- Objets : cuivre, fer, nacre → lingots, plaques, fils → circuits, lentilles → **lanternes de marée**.
 - Énergie : le Cœur en donne un peu, les moulins beaucoup quand la mer bouge.
-- Six objectifs pour apprendre. Sauvegarde automatique ; au retour, l'usine a livré pendant l'absence (8 h au plus).
-- Qualité graphique haute ou basse (menu Échap).
+- Onze objectifs. Sauvegarde automatique ; au retour, l'usine a livré pendant l'absence (8 h au plus).
+- Sons et musique fabriqués par le code ; qualité graphique, son et musique réglables (menu Échap).
 
 ## Technique
 
@@ -42,7 +44,8 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 - Tout est dessiné par le code : aucune image ni aucun modèle importé.
 - `scripts/simulation.gd` : la simulation, **sans affichage**, à pas fixe (20 par seconde), déterministe.
   `scripts/donnees.gd` : bâtiments, recettes, objectifs et carte (tout ce qui se règle).
-- `scripts/monde.gd` (3D), `camera.gd`, `construction.gd`, `interface.gd`, `main.gd` (sauvegarde, absence).
+- `scripts/monde.gd` (3D), `camera.gd`, `construction.gd`, `interface.gd`, `sons.gd` (sons fabriqués au démarrage),
+  `main.gd` (sauvegarde, absence).
 
 ### Essais
 
@@ -50,7 +53,7 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 sh outils/godot.sh godot --headless --import                 # une fois
 sh outils/godot.sh godot --headless -s tests/simulation.gd   # les règles
 sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier
-sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100
+sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2] [x,z,distance]
 sh outils/exporter.sh                                         # build/web : version web + .exe Windows
 ```
 
