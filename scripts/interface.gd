@@ -1,0 +1,531 @@
+## L'interface : stock du Cœur, énergie, marée, objectif, barre d'outils, bulles d'aide, aide et menu.
+class_name Interface
+extends CanvasLayer
+
+signal outil_demande(outil: String)
+signal qualite_changee(haute: bool)
+signal recommencer_demande
+
+const TURQUOISE := Color("3de0d0")
+const CUIVRE := Color("d9a456")
+const TEXTE := Color("e6f4f2")
+const DISCRET := Color("8fa6ad")
+
+var sim: Simulation
+var construction: Construction
+var qualite_haute := true
+
+var _stock := {}
+var _energie_barre: ProgressBar
+var _energie_texte: Label
+var _maree_titre: Label
+var _maree_texte: Label
+var _maree_barre: ProgressBar
+var _objectif_texte: Label
+var _objectif_barre: ProgressBar
+var _boutons := {}
+var _bulle: PanelContainer
+var _bulle_texte: Label
+var _messages: VBoxContainer
+var _aide: PanelContainer
+var _menu: PanelContainer
+var _bouton_qualite: Button
+var _confirmer := false
+var _theme: Theme
+
+
+func _init(s: Simulation, c: Construction) -> void:
+	sim = s
+	construction = c
+
+
+func _ready() -> void:
+	_theme = _faire_theme()
+	var racine := Control.new()
+	racine.set_anchors_preset(Control.PRESET_FULL_RECT)
+	racine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	racine.theme = _theme
+	add_child(racine)
+	_faire_stock(racine)
+	_faire_maree(racine)
+	_faire_objectif(racine)
+	_faire_outils(racine)
+	_faire_bulle(racine)
+	_messages = VBoxContainer.new()
+	_messages.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_messages.position.y = 96
+	_messages.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_messages.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	racine.add_child(_messages)
+	_faire_aide(racine)
+	_faire_menu(racine)
+	construction.outil_change.connect(_outil_change)
+	construction.message.connect(dire)
+
+
+func changer_sim(s: Simulation) -> void:
+	sim = s
+
+
+# --- Construction des panneaux --------------------------------------------------------------------
+
+func _faire_theme() -> Theme:
+	var t := Theme.new()
+	var fond := StyleBoxFlat.new()
+	fond.bg_color = Color(0.055, 0.078, 0.125, 0.88)
+	fond.border_color = Color(0.71, 0.54, 0.25, 0.7)
+	fond.set_border_width_all(1)
+	fond.set_corner_radius_all(10)
+	fond.set_content_margin_all(12)
+	t.set_stylebox("panel", "PanelContainer", fond)
+	t.set_color("font_color", "Label", TEXTE)
+	t.set_font_size("font_size", "Label", 16)
+	var bouton := StyleBoxFlat.new()
+	bouton.bg_color = Color("16202e")
+	bouton.border_color = Color(0.24, 0.88, 0.82, 0.35)
+	bouton.set_border_width_all(1)
+	bouton.set_corner_radius_all(8)
+	bouton.set_content_margin_all(8)
+	var survol := bouton.duplicate() as StyleBoxFlat
+	survol.bg_color = Color("1f2d40")
+	var choisi := bouton.duplicate() as StyleBoxFlat
+	choisi.bg_color = Color("1a4a4a")
+	choisi.border_color = TURQUOISE
+	choisi.set_border_width_all(2)
+	t.set_stylebox("normal", "Button", bouton)
+	t.set_stylebox("hover", "Button", survol)
+	t.set_stylebox("pressed", "Button", choisi)
+	t.set_stylebox("hover_pressed", "Button", choisi)
+	t.set_stylebox("disabled", "Button", bouton)
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_color("font_color", "Button", TEXTE)
+	t.set_color("font_pressed_color", "Button", Color.WHITE)
+	t.set_color("font_hover_pressed_color", "Button", Color.WHITE)
+	t.set_color("font_disabled_color", "Button", Color(0.5, 0.56, 0.6))
+	t.set_font_size("font_size", "Button", 15)
+	var barre := StyleBoxFlat.new()
+	barre.bg_color = Color("0b111a")
+	barre.set_corner_radius_all(5)
+	t.set_stylebox("background", "ProgressBar", barre)
+	return t
+
+
+func _panneau(parent: Control, preset: Control.LayoutPreset, marge := Vector2(14, 14)) -> VBoxContainer:
+	var p := PanelContainer.new()
+	parent.add_child(p)
+	p.set_anchors_and_offsets_preset(preset)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	match preset:
+		Control.PRESET_TOP_LEFT: p.position = marge
+		Control.PRESET_TOP_RIGHT:
+			p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			p.position.x -= marge.x
+			p.position.y = marge.y
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(v)
+	return v
+
+
+func _barre(couleur: Color, hauteur := 10.0) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(0, hauteur)
+	var plein := StyleBoxFlat.new()
+	plein.bg_color = couleur
+	plein.set_corner_radius_all(5)
+	b.add_theme_stylebox_override("fill", plein)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
+
+
+func _label(texte: String, taille := 16, couleur := TEXTE) -> Label:
+	var l := Label.new()
+	l.text = texte
+	l.add_theme_font_size_override("font_size", taille)
+	l.add_theme_color_override("font_color", couleur)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+func _faire_stock(racine: Control) -> void:
+	var v := _panneau(racine, Control.PRESET_TOP_LEFT)
+	v.custom_minimum_size = Vector2(230, 0)
+	v.add_child(_label("CŒUR DE LA GROTTE", 13, CUIVRE))
+	for t in Donnees.OBJETS:
+		var ligne := HBoxContainer.new()
+		ligne.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var pastille := ColorRect.new()
+		pastille.color = Donnees.OBJETS[t].couleur
+		pastille.custom_minimum_size = Vector2(12, 12)
+		pastille.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pastille.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ligne.add_child(pastille)
+		var nom := _label(Donnees.OBJETS[t].nom)
+		nom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ligne.add_child(nom)
+		var n := _label("0")
+		ligne.add_child(n)
+		_stock[t] = n
+		v.add_child(ligne)
+	v.add_child(HSeparator.new())
+	v.add_child(_label("ÉNERGIE", 13, CUIVRE))
+	_energie_barre = _barre(Color("ffd23c"))
+	v.add_child(_energie_barre)
+	_energie_texte = _label("", 14, DISCRET)
+	v.add_child(_energie_texte)
+
+
+func _faire_maree(racine: Control) -> void:
+	var v := _panneau(racine, Control.PRESET_TOP_RIGHT)
+	v.custom_minimum_size = Vector2(260, 0)
+	_maree_titre = _label("Marée basse", 20, TURQUOISE)
+	v.add_child(_maree_titre)
+	_maree_barre = _barre(Color("2a8fb0"), 8)
+	v.add_child(_maree_barre)
+	_maree_texte = _label("", 14, DISCRET)
+	v.add_child(_maree_texte)
+
+
+func _faire_objectif(racine: Control) -> void:
+	var p := PanelContainer.new()
+	racine.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	p.position = Vector2(p.position.x - 14, 132)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(v)
+	v.add_child(_label("OBJECTIF", 13, CUIVRE))
+	_objectif_texte = _label("", 15)
+	_objectif_texte.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_objectif_texte.custom_minimum_size = Vector2(260, 0)
+	v.add_child(_objectif_texte)
+	_objectif_barre = _barre(TURQUOISE, 8)
+	v.add_child(_objectif_barre)
+
+
+func _faire_outils(racine: Control) -> void:
+	var p := PanelContainer.new()
+	racine.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.position.y -= 14
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	p.add_child(h)
+	for t in Donnees.OUTILS + ["demolir"]:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(112, 58)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func(): outil_demande.emit(t))
+		b.mouse_entered.connect(func(): _aide_outil(t))
+		b.mouse_exited.connect(func(): _bulle.visible = false)
+		h.add_child(b)
+		_boutons[t] = b
+	var aide := Button.new()
+	aide.text = "?"
+	aide.custom_minimum_size = Vector2(44, 58)
+	aide.focus_mode = Control.FOCUS_NONE
+	aide.pressed.connect(func(): _aide.visible = not _aide.visible)
+	h.add_child(aide)
+
+
+func _faire_bulle(racine: Control) -> void:
+	_bulle = PanelContainer.new()
+	_bulle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bulle.visible = false
+	racine.add_child(_bulle)
+	_bulle_texte = _label("", 14)
+	_bulle_texte.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_bulle.add_child(_bulle_texte)
+
+
+func _faire_aide(racine: Control) -> void:
+	_aide = PanelContainer.new()
+	racine.add_child(_aide)
+	_aide.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_aide.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_aide.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	_aide.add_child(v)
+	v.add_child(_label("Bienvenue dans la Grotte aux marées", 24, TURQUOISE))
+	var texte := _label("La mer entre et ressort de la grotte. En bas, le cuivre est riche, mais tout y est noyé\n" +
+		"à marée haute. En haut, c'est à l'abri, mais plus lent. À toi de choisir !\n\n" +
+		"Fais pousser des filaments de la foreuse au four, puis du four au Cœur de la grotte.", 16)
+	v.add_child(texte)
+	v.add_child(HSeparator.new())
+	var touches := [
+		[_touches_deplacement(), "se déplacer (Maj = plus vite)"],
+		[_touches_rotation(), "tourner la vue"],
+		["Molette", "zoomer"],
+		["Clic du milieu glissé", "déplacer la vue"],
+		["1 à 6", "choisir un bâtiment"],
+		["Clic gauche", "construire (filament : clic et glisser)"],
+		["R (Maj + R)", "tourner le bâtiment"],
+		["X", "démolir (clic ou glisser)"],
+		["Ctrl + Z", "annuler"],
+		["Clic droit ou Échap", "reposer l'outil"],
+		["Échap", "menu"],
+	]
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 24)
+	for l in touches:
+		g.add_child(_label(l[0], 15, CUIVRE))
+		g.add_child(_label(l[1], 15))
+	v.add_child(g)
+	var ok := Button.new()
+	ok.text = "C'est parti !"
+	ok.custom_minimum_size = Vector2(200, 44)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(func(): _aide.visible = false)
+	v.add_child(ok)
+
+
+## Le navigateur ne dit pas quel clavier a le joueur : on montre alors les deux dispositions.
+func _clavier_connu() -> bool:
+	return OS.has_feature("pc") and DisplayServer.get_name() != "headless"
+
+
+func _touches_deplacement() -> String:
+	if _clavier_connu():
+		return "%s %s %s %s ou flèches" % [_touche(KEY_W), _touche(KEY_A), _touche(KEY_S), _touche(KEY_D)]
+	return "Z Q S D (W A S D) ou flèches"
+
+
+func _touches_rotation() -> String:
+	if _clavier_connu():
+		return "%s / %s, ou clic droit glissé" % [_touche(KEY_Q), _touche(KEY_E)]
+	return "A / E (Q / E), ou clic droit glissé"
+
+
+func _touche(physique: Key) -> String:
+	# Le nom de la touche selon le clavier du joueur (Z sur un clavier français, W sur un clavier anglais).
+	var s := ""
+	if _clavier_connu():
+		var k := DisplayServer.keyboard_get_keycode_from_physical(physique)
+		s = OS.get_keycode_string(k) if k != KEY_NONE else ""
+	return s if s != "" and s.length() <= 2 else OS.get_keycode_string(physique)
+
+
+func _faire_menu(racine: Control) -> void:
+	_menu = PanelContainer.new()
+	racine.add_child(_menu)
+	_menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_menu.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_menu.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size = Vector2(300, 0)
+	_menu.add_child(v)
+	v.add_child(_label("Pause", 24, TURQUOISE))
+	var reprendre := Button.new()
+	reprendre.text = "Reprendre"
+	reprendre.pressed.connect(fermer_menu)
+	v.add_child(reprendre)
+	_bouton_qualite = Button.new()
+	_bouton_qualite.pressed.connect(func():
+		qualite_haute = not qualite_haute
+		_texte_qualite()
+		qualite_changee.emit(qualite_haute))
+	v.add_child(_bouton_qualite)
+	_texte_qualite()
+	var plein := Button.new()
+	plein.text = "Plein écran"
+	plein.pressed.connect(func():
+		var w := DisplayServer.window_get_mode()
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if w == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN))
+	v.add_child(plein)
+	var aide := Button.new()
+	aide.text = "Commandes"
+	aide.pressed.connect(func():
+		fermer_menu()
+		_aide.visible = true)
+	v.add_child(aide)
+	var recommencer := Button.new()
+	recommencer.text = "Recommencer la partie"
+	recommencer.pressed.connect(func():
+		if not _confirmer:
+			_confirmer = true
+			recommencer.text = "Sûr ? Tout sera effacé. Recliquer"
+			return
+		_confirmer = false
+		recommencer.text = "Recommencer la partie"
+		fermer_menu()
+		recommencer_demande.emit())
+	v.add_child(recommencer)
+	if not OS.has_feature("web"):
+		var quitter := Button.new()
+		quitter.text = "Quitter (la partie est gardée)"
+		quitter.pressed.connect(func(): get_tree().root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST))
+		v.add_child(quitter)
+
+
+func _texte_qualite() -> void:
+	_bouton_qualite.text = "Qualité graphique : %s" % ("haute" if qualite_haute else "basse")
+
+
+## Le jeu est en pause quand le menu est ouvert : c'est donc l'interface qui le referme avec Échap.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
+		if menu_ouvert():
+			fermer_menu()
+			get_viewport().set_input_as_handled()
+		elif _aide.visible:
+			_aide.visible = false
+			get_viewport().set_input_as_handled()
+
+
+func montrer_aide(oui: bool) -> void:
+	_aide.visible = oui
+
+
+func menu_ouvert() -> bool:
+	return _menu.visible
+
+
+func ouvrir_menu() -> void:
+	_menu.visible = true
+	_confirmer = false
+	get_tree().paused = true
+
+
+func fermer_menu() -> void:
+	_menu.visible = false
+	get_tree().paused = false
+
+
+# --- Messages et bulles ---------------------------------------------------------------------------
+
+func dire(texte: String, duree := 3.0) -> void:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := _label(texte, 17)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	_messages.add_child(p)
+	while _messages.get_child_count() > 4:
+		_messages.get_child(0).free()
+	var tw := p.create_tween()
+	tw.tween_interval(duree)
+	tw.tween_property(p, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(p.queue_free)
+
+
+func _aide_outil(t: String) -> void:
+	if t == "demolir":
+		_montrer_bulle("Démolir (X)\nLe bâtiment retourne en réserve.")
+		return
+	var def: Dictionary = Donnees.BATIMENTS[t]
+	var cout := sim.cout_de(t)
+	var prix := "Gratuit" if cout.is_empty() else ", ".join(cout.keys().map(func(k): return "%d %s" % [cout[k], String(Donnees.OBJETS[k].nom).to_lower()]))
+	if int(sim.reserve.get(t, 0)) > 0:
+		prix = "%d en réserve" % int(sim.reserve[t])
+	var texte := "%s (%d)\n%s\n%s" % [def.nom, def.touche, def.aide, prix]
+	if sim.verrouille(t):
+		texte += "\nVerrouillé : se débloque avec les objectifs"
+	_montrer_bulle(texte)
+
+
+func _montrer_bulle(texte: String) -> void:
+	_bulle_texte.text = texte
+	_bulle_texte.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if texte.length() > 60 else TextServer.AUTOWRAP_OFF
+	_bulle_texte.custom_minimum_size = Vector2(320, 0) if texte.length() > 60 else Vector2.ZERO
+	_bulle.reset_size()
+	_bulle.visible = true
+
+
+func _outil_change(o: String) -> void:
+	for t in _boutons:
+		(_boutons[t] as Button).set_pressed_no_signal(t == o)
+
+
+# --- Chaque image ---------------------------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	if sim == null:
+		return
+	for t in _stock:
+		(_stock[t] as Label).text = str(int(sim.stock.get(t, 0)))
+	_energie_barre.max_value = sim.energie_max
+	_energie_barre.value = sim.energie
+	_energie_texte.text = "%d / %d   +%.1f   −%.1f par s" % [int(sim.energie), int(sim.energie_max), sim.production, sim.consommation]
+	_mettre_maree()
+	var av := sim.avancement_objectif()
+	if sim.objectif < Donnees.OBJECTIFS.size():
+		_objectif_texte.text = "%s\n%d / %d" % [Donnees.OBJECTIFS[sim.objectif].texte, av.x, av.y]
+	else:
+		_objectif_texte.text = "Tous les objectifs du lot 1 sont atteints. Profite de ta grotte !"
+	_objectif_barre.max_value = av.y
+	_objectif_barre.value = av.x
+	for t in Donnees.OUTILS:
+		var b: Button = _boutons[t]
+		var def: Dictionary = Donnees.BATIMENTS[t]
+		var bas := ""
+		if sim.verrouille(t):
+			bas = "verrouillé"
+		elif int(sim.reserve.get(t, 0)) > 0:
+			bas = "×%d" % int(sim.reserve[t])
+		elif not def.cout.is_empty():
+			bas = "%d lingots" % int(def.cout.get("lingot", 0))
+		b.text = "%d  %s\n%s" % [def.touche, def.nom.replace("Four-champignon", "Four").replace("Moulin à marée", "Moulin"), bas]
+		b.disabled = sim.verrouille(t)
+	(_boutons["demolir"] as Button).text = "X  Démolir\n "
+	while not sim.evenements.is_empty():
+		dire(sim.evenements.pop_front(), 5.0)
+	_placer_bulle()
+
+
+func _mettre_maree() -> void:
+	var m := sim.maree()
+	var reste := int(ceil(float(m.reste)))
+	var temps := "%d:%02d" % [reste / 60, reste % 60]
+	match m.phase:
+		"basse":
+			_maree_titre.text = "Marée basse"
+			var avant := int(ceil(sim.avant_noyade()))
+			_maree_texte.text = "Les cases basses sont sèches.\nLa mer monte dans %s" % temps
+			_maree_titre.modulate = Color.WHITE if reste > 10 or int(Time.get_ticks_msec() / 300) % 2 == 0 else Color(1, 0.6, 0.5)
+			if avant <= 0:
+				_maree_texte.text = "La mer arrive !"
+		"montee":
+			_maree_titre.text = "La mer monte"
+			_maree_titre.modulate = Color(0.7, 0.9, 1.0)
+			var av := sim.avant_noyade()
+			_maree_texte.text = ("Cases basses noyées dans %d s" % int(ceil(av))) if av > 0.0 else "Cases basses sous l'eau.\nLes moulins tournent à fond."
+		"haute":
+			_maree_titre.text = "Marée haute"
+			_maree_titre.modulate = Color.WHITE
+			_maree_texte.text = "Les cases basses sont noyées.\nLa mer redescend dans %s" % temps
+		"descente":
+			_maree_titre.text = "La mer descend"
+			_maree_titre.modulate = Color(0.7, 0.9, 1.0)
+			_maree_texte.text = "Les moulins tournent à fond.\nMarée basse dans %s" % temps
+	_maree_barre.max_value = 1.0
+	_maree_barre.value = inverse_lerp(Simulation.EAU_BASSE, Simulation.EAU_HAUTE, sim.eau)
+
+
+func _placer_bulle() -> void:
+	var souris := get_viewport().get_mouse_position()
+	var survol_ui := get_viewport().gui_get_hovered_control()
+	if survol_ui == null or survol_ui.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		var info := construction.info_survol()
+		if info == "" or menu_ouvert() or _aide.visible:
+			_bulle.visible = false
+			return
+		if _bulle_texte.text != info:
+			_montrer_bulle(info)
+		_bulle.visible = true
+	if _bulle.visible:
+		var taille := get_viewport().get_visible_rect().size
+		var pos := souris + Vector2(18, 18)
+		pos.x = minf(pos.x, taille.x - _bulle.size.x - 6)
+		pos.y = minf(pos.y, taille.y - _bulle.size.y - 6)
+		_bulle.position = pos
