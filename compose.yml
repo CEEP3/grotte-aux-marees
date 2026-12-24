@@ -1,0 +1,13 @@
+# Lancement sur le serveur CEEP3 (Docker Compose). Le Caddy du serveur publie le jeu sur
+# https://serveur.tail43c9a7.ts.net/grotte-aux-marees/ ; le déployeur le reconstruit après chaque fusion sur main.
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3021:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

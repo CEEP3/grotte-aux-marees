@@ -1,0 +1,188 @@
+## Le jeu : relie la simulation, le monde 3D, la caméra, la construction et l'interface.
+## Sauvegarde automatique sur l'appareil, calcul du temps d'absence au retour.
+## Capture sans joueur : godot -- capture image.png [secondes de marée]
+extends Node3D
+
+const FICHIER := "user://partie.json"
+const REGLAGES := "user://reglages.cfg"
+const SAUVER_TOUTES := 20.0
+
+var sim: Simulation
+var monde: Monde
+var cam: CameraGrotte
+var construction: Construction
+var interface: Interface
+
+var _accu := 0.0
+var _depuis_sauvegarde := 0.0
+var _reglages := ConfigFile.new()
+var _capture := ""
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var absence := 0.0
+	if args.size() >= 2 and args[0] == "capture":
+		_capture = args[1]
+		sim = Simulation.new()
+		demo(sim)
+		sim.avancer(float(args[2]) if args.size() >= 3 else 40.0)
+	else:
+		var lu := _charger()
+		sim = lu[0]
+		absence = lu[1]
+	_reglages.load(REGLAGES)
+	monde = Monde.new(sim)
+	add_child(monde)
+	cam = CameraGrotte.new()
+	cam.limites = Rect2(2, 2, sim.larg - 4, sim.haut - 4)
+	cam.cible = Vector3(17, 0.5, 9)
+	add_child(cam)
+	construction = Construction.new(sim, monde, cam)
+	add_child(construction)
+	interface = Interface.new(sim, construction)
+	interface.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(interface)
+	interface.outil_demande.connect(construction.choisir)
+	interface.qualite_changee.connect(_qualite)
+	interface.recommencer_demande.connect(_recommencer)
+	interface.qualite_haute = bool(_reglages.get_value("jeu", "qualite_haute", true))
+	interface._texte_qualite()
+	monde.regler_qualite(interface.qualite_haute)
+	get_tree().set_auto_accept_quit(false)
+	if _capture != "":
+		interface.montrer_aide(false)
+		cam.distance = 17.0
+		cam.distance_cible = 17.0
+		_faire_capture.call_deferred()
+		return
+	interface.montrer_aide(not bool(_reglages.get_value("jeu", "aide_vue", false)))
+	_reglages.set_value("jeu", "aide_vue", true)
+	_reglages.save(REGLAGES)
+	if absence > 60.0:
+		_annoncer_absence(absence)
+
+
+func _process(delta: float) -> void:
+	if _capture != "":
+		return
+	_accu += minf(delta, 0.25)
+	while _accu >= Simulation.PAS:
+		sim.pas()
+		_accu -= Simulation.PAS
+	monde.alpha = _accu / Simulation.PAS
+	_depuis_sauvegarde += delta
+	if _depuis_sauvegarde >= SAUVER_TOUTES:
+		sauver()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
+		interface.ouvrir_menu()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and (event as InputEventKey).physical_keycode == KEY_H:
+		interface.montrer_aide(true)
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			if _capture == "":
+				sauver()
+			get_tree().quit()
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+			if sim and _capture == "":
+				sauver()
+
+
+# --- Sauvegarde -----------------------------------------------------------------------------------
+
+func sauver() -> void:
+	_depuis_sauvegarde = 0.0
+	var d := sim.vers_dict()
+	d["date"] = Time.get_unix_time_from_system()
+	var f := FileAccess.open(FICHIER, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(d))
+		f.close()
+
+
+## Rend [simulation, secondes d'absence].
+func _charger() -> Array:
+	if FileAccess.file_exists(FICHIER):
+		var texte := FileAccess.get_file_as_string(FICHIER)
+		var d = JSON.parse_string(texte)
+		if d is Dictionary and int(d.get("version", 0)) == 1:
+			var s := Simulation.depuis_dict(d)
+			var absence := Time.get_unix_time_from_system() - float(d.get("date", Time.get_unix_time_from_system()))
+			return [s, maxf(0.0, absence)]
+		push_warning("Sauvegarde illisible : nouvelle partie")
+	return [Simulation.new(), 0.0]
+
+
+func _annoncer_absence(secondes: float) -> void:
+	var gains := sim.appliquer_absence(secondes)
+	var duree := minf(secondes, Simulation.ABSENCE_MAX)
+	var h := int(duree / 3600.0)
+	var m := int(fmod(duree, 3600.0) / 60.0)
+	var quand := ("%d h %02d" % [h, m]) if h > 0 else ("%d min" % m)
+	if gains.is_empty():
+		interface.dire("Te revoilà ! (absent %s)" % quand, 5.0)
+		return
+	var parts: Array[String] = []
+	for t in gains:
+		parts.append("+%d %s" % [gains[t], String(Donnees.OBJETS[t].nom).to_lower()])
+	interface.dire("Pendant ton absence (%s), ton usine a livré : %s" % [quand, ", ".join(parts)], 8.0)
+	if secondes > Simulation.ABSENCE_MAX:
+		interface.dire("L'usine s'arrête au bout de 8 h sans toi.", 8.0)
+
+
+func _qualite(haute: bool) -> void:
+	monde.regler_qualite(haute)
+	_reglages.set_value("jeu", "qualite_haute", haute)
+	_reglages.save(REGLAGES)
+
+
+func _recommencer() -> void:
+	sim = Simulation.new()
+	monde.changer_sim(sim)
+	construction.changer_sim(sim)
+	interface.changer_sim(sim)
+	sauver()
+	interface.dire("Nouvelle partie : la grotte est à toi.")
+
+
+# --- Démonstration (captures et essais) -----------------------------------------------------------
+
+## Une petite usine toute faite : chaîne sûre en haut, chaîne riche en bas, moulin et coffre.
+static func demo(s: Simulation) -> void:
+	s.stock.lingot = 200
+	s.debloque.append("bobineuse")
+	s.placer("foreuse", Vector2i(13, 8), 0)
+	s.placer("filament", Vector2i(14, 8), 0)
+	s.placer("four", Vector2i(15, 8), 0)
+	s.placer("filament", Vector2i(16, 8), 0)
+	s.placer("filament", Vector2i(17, 8), 3)
+	s.placer("filament", Vector2i(17, 7), 3)
+	# En bas : la foreuse riche remplit un coffre, qui envoie vers un four puis une bobineuse.
+	s.placer("foreuse", Vector2i(23, 10), 3)
+	s.placer("coffre", Vector2i(23, 9), 2)
+	for x in [22, 21]:
+		s.placer("filament", Vector2i(x, 9), 2)
+	s.placer("four", Vector2i(20, 9), 3)
+	s.placer("filament", Vector2i(20, 8), 3)
+	s.placer("bobineuse", Vector2i(20, 7), 2)
+	s.placer("filament", Vector2i(19, 7), 3)
+	s.placer("filament", Vector2i(19, 6), 2)
+	s.placer("moulin", Vector2i(22, 11), 0)
+	s.placer("moulin", Vector2i(24, 12), 0)
+	s.stock.lingot = 0
+
+
+func _faire_capture() -> void:
+	for i in 30:
+		await get_tree().process_frame
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(_capture)
+	print("Capture enregistrée : ", _capture)
+	get_tree().quit()

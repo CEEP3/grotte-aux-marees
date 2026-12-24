@@ -1,0 +1,19 @@
+# Décisions
+
+- **24/12/2026, 3D Godot, surtout PC** : choisi par le patron humain (proposition `Studio/propositions/2026-12-24-jeu-usine.md`,
+  version C). Godot comme Bloomfall, pour réutiliser la chaîne du serveur (image, export web et Windows).
+- **Rendu « Compatibilité »** : le même jeu tourne dans le navigateur et sur les vieux PC.
+- **Simulation séparée de l'affichage**, à pas fixe de 0,05 s : les essais sans écran vérifient les règles, et la
+  partie relue continue exactement pareil.
+- **Un tapis = une file d'objets avec leur avancée** (0 → 1 dans la case), écart minimal 0,34 : pas de physique,
+  quelques centaines d'objets coûtent presque rien. Affichage par MultiMesh.
+- **La marée ne noie que les cases basses** (étage 0). Les machines noyées s'arrêtent, les filaments et les coffres
+  continuent : on peut traverser la zone basse, mais pas y produire à marée haute. Les gisements bas vont deux
+  fois plus vite, et les moulins ne se posent qu'en bas : la récompense du risque.
+- **Énergie** : le Cœur donne 2/s (assez pour la première chaîne), un moulin 4/s quand la mer bouge, 1/s à marée
+  haute, rien à marée basse (≈ 1,4/s en moyenne). Une machine sans énergie attend.
+- **Réserve de départ** (2 foreuses, 1 four, 1 moulin, 1 coffre) : on commence sans rien payer. Démolir rend le
+  bâtiment en réserve : on peut réorganiser sans peur.
+- **Absence** : au retour, livraisons du dernier cycle de marée complet × temps passé, 8 h au plus. Simple et
+  juste, sans rejouer des heures de simulation.
+- **Touches physiques** pour se déplacer et choisir (ZQSD sur clavier français = WASD sur clavier anglais).

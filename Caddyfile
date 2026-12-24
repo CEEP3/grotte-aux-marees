@@ -1,0 +1,16 @@
+# Petit serveur web de La Grotte aux marées (version web Godot et .exe Windows) dans son conteneur.
+{
+	admin off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+	@frais path / *.html *.js /version.json
+	header @frais Cache-Control "no-cache"
+	@wasm path *.wasm
+	header @wasm Content-Type "application/wasm"
+	@exe path *.exe
+	header @exe Content-Disposition "attachment"
+	file_server
+}
