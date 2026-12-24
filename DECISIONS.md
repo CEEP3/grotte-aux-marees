@@ -17,3 +17,13 @@
 - **Absence** : au retour, livraisons du dernier cycle de marée complet × temps passé, 8 h au plus. Simple et
   juste, sans rejouer des heures de simulation.
 - **Touches physiques** pour se déplacer et choisir (ZQSD sur clavier français = WASD sur clavier anglais).
+- **24/12/2026, lot 2** : validé par le patron humain (« fais tout ce que tu peux faire »).
+- **Galeries fermées = roche** dans la simulation (tableau `ZONES` de la carte) : rien à part pour les galeries,
+  les règles de construction restent les mêmes. Ouvrir une galerie refait le décor.
+- **Nasse : l'inverse des autres machines** (ne travaille que noyée) : la marée haute devient utile, et la lagune
+  pose la question « où stocker la nacre quand la mer redescend ? ».
+- **Machines à plusieurs recettes** : la machine prend la première recette qu'elle peut faire, dans l'ordre des
+  données (l'assembleur préfère les lanternes). Pas de choix de recette à régler : moins de clics.
+- **Répartiteur** : chacun son tour vers les trois côtés d'où l'objet n'est pas venu, en sautant ceux qui sont pleins.
+- **Sons fabriqués par le code** (petits échantillons calculés au démarrage, une cloche transposée pour la musique) :
+  aucun fichier, aucune licence, quelques centaines de millisecondes au lancement.

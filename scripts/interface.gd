@@ -5,6 +5,7 @@ extends CanvasLayer
 signal outil_demande(outil: String)
 signal qualite_changee(haute: bool)
 signal recommencer_demande
+signal reglage_son(volume: float, musique: bool)
 
 const TURQUOISE := Color("3de0d0")
 const CUIVRE := Color("d9a456")
@@ -13,9 +14,11 @@ const DISCRET := Color("8fa6ad")
 
 var sim: Simulation
 var construction: Construction
+var sons: Sons
 var qualite_haute := true
 
 var _stock := {}
+var _lignes_stock := {}
 var _energie_barre: ProgressBar
 var _energie_texte: Label
 var _maree_titre: Label
@@ -102,7 +105,7 @@ func _faire_theme() -> Theme:
 	t.set_color("font_pressed_color", "Button", Color.WHITE)
 	t.set_color("font_hover_pressed_color", "Button", Color.WHITE)
 	t.set_color("font_disabled_color", "Button", Color(0.5, 0.56, 0.6))
-	t.set_font_size("font_size", "Button", 15)
+	t.set_font_size("font_size", "Button", 14)
 	var barre := StyleBoxFlat.new()
 	barre.bg_color = Color("0b111a")
 	barre.set_corner_radius_all(5)
@@ -168,6 +171,7 @@ func _faire_stock(racine: Control) -> void:
 		var n := _label("0")
 		ligne.add_child(n)
 		_stock[t] = n
+		_lignes_stock[t] = ligne
 		v.add_child(ligne)
 	v.add_child(HSeparator.new())
 	v.add_child(_label("ÉNERGIE", 13, CUIVRE))
@@ -220,7 +224,7 @@ func _faire_outils(racine: Control) -> void:
 	for t in Donnees.OUTILS + ["demolir"]:
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(112, 58)
+		b.custom_minimum_size = Vector2(98, 58)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func(): outil_demande.emit(t))
 		b.mouse_entered.connect(func(): _aide_outil(t))
@@ -265,7 +269,7 @@ func _faire_aide(racine: Control) -> void:
 		[_touches_rotation(), "tourner la vue"],
 		["Molette", "zoomer"],
 		["Clic du milieu glissé", "déplacer la vue"],
-		["1 à 6", "choisir un bâtiment"],
+		["1 à 9", "choisir un bâtiment"],
 		["Clic gauche", "construire (filament : clic et glisser)"],
 		["R (Maj + R)", "tourner le bâtiment"],
 		["X", "démolir (clic ou glisser)"],
@@ -337,6 +341,21 @@ func _faire_menu(racine: Control) -> void:
 		qualite_changee.emit(qualite_haute))
 	v.add_child(_bouton_qualite)
 	_texte_qualite()
+	var son := Button.new()
+	var musique_b := Button.new()
+	son.pressed.connect(func():
+		var niveaux := [1.0, 0.5, 0.0]
+		var i := niveaux.find(sons.volume)
+		sons.volume = niveaux[(i + 1) % niveaux.size()]
+		_texte_son(son, musique_b)
+		reglage_son.emit(sons.volume, sons.musique))
+	musique_b.pressed.connect(func():
+		sons.musique = not sons.musique
+		_texte_son(son, musique_b)
+		reglage_son.emit(sons.volume, sons.musique))
+	v.add_child(son)
+	v.add_child(musique_b)
+	_texte_son.call_deferred(son, musique_b)
 	var plein := Button.new()
 	plein.text = "Plein écran"
 	plein.pressed.connect(func():
@@ -366,6 +385,13 @@ func _faire_menu(racine: Control) -> void:
 		quitter.text = "Quitter (la partie est gardée)"
 		quitter.pressed.connect(func(): get_tree().root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST))
 		v.add_child(quitter)
+
+
+func _texte_son(son: Button, musique_b: Button) -> void:
+	if sons == null:
+		return
+	son.text = "Son : %d %%" % int(round(sons.volume * 100.0))
+	musique_b.text = "Musique : %s" % ("oui" if sons.musique else "non")
 
 
 func _texte_qualite() -> void:
@@ -454,6 +480,7 @@ func _process(_delta: float) -> void:
 		return
 	for t in _stock:
 		(_stock[t] as Label).text = str(int(sim.stock.get(t, 0)))
+		(_lignes_stock[t] as Control).visible = sim.decouvert(t)
 	_energie_barre.max_value = sim.energie_max
 	_energie_barre.value = sim.energie
 	_energie_texte.text = "%d / %d   +%.1f   −%.1f par s" % [int(sim.energie), int(sim.energie_max), sim.production, sim.consommation]
@@ -474,12 +501,17 @@ func _process(_delta: float) -> void:
 		elif int(sim.reserve.get(t, 0)) > 0:
 			bas = "×%d" % int(sim.reserve[t])
 		elif not def.cout.is_empty():
-			bas = "%d lingots" % int(def.cout.get("lingot", 0))
-		b.text = "%d  %s\n%s" % [def.touche, def.nom.replace("Four-champignon", "Four").replace("Moulin à marée", "Moulin"), bas]
+			var parts: Array[String] = []
+			for k in def.cout:
+				parts.append("%d %s" % [int(def.cout[k]), {"lingot": "lingots", "plaque": "plaques", "fil": "fils"}.get(k, k)])
+			bas = "\n".join(parts)
+		b.text = "%d %s\n%s" % [def.touche, def.court, bas]
 		b.disabled = sim.verrouille(t)
 	(_boutons["demolir"] as Button).text = "X  Démolir\n "
 	while not sim.evenements.is_empty():
 		dire(sim.evenements.pop_front(), 5.0)
+		if sons:
+			sons.jouer("objectif", 1.0, -4.0)
 	_placer_bulle()
 
 

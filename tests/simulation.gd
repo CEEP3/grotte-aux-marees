@@ -20,6 +20,12 @@ func _init() -> void:
 	moulin()
 	sauvegarde_et_absence()
 	objectifs()
+	galeries()
+	fer_et_plaques()
+	nasse()
+	assembleur()
+	repartiteur()
+	ancienne_partie()
 	print("Résultat : %s" % ("tout est bon" if echecs == 0 else "%d échec(s)" % echecs))
 	quit(1 if echecs > 0 else 0)
 
@@ -142,3 +148,110 @@ func objectifs() -> void:
 	s.avancer(0.1)
 	dit(s.debloque.has("bobineuse"), "40 lingots livrés : bobineuse débloquée")
 	dit(s.peut_placer("bobineuse", Vector2i(12, 9)) == "", "la bobineuse se pose")
+
+
+# --- Lot 2 ----------------------------------------------------------------------------------------
+
+func galeries() -> void:
+	var s := Simulation.new()
+	dit(s.h(Vector2i(9, 29)) == Simulation.ROCHE, "Galerie du Fer fermée au début")
+	dit(s.peut_placer("foreuse", Vector2i(10, 29)) == "De la roche", "pas de foreuse dans une galerie fermée")
+	s.livres.fil = 60
+	s.objectif = 5
+	var v := s.version_carte
+	s.avancer(0.1)
+	dit(s.galerie_ouverte(2) and s.version_carte > v, "60 fils livrés : Galerie du Fer ouverte")
+	dit(s.h(Vector2i(9, 29)) == 2 and s.sorte_gisement(Vector2i(10, 29)) == 2, "fer dans la galerie")
+	dit(s.h(Vector2i(24, 31)) == Simulation.ROCHE, "Lagune toujours fermée")
+	dit(not s.verrouille("repartiteur") and s.verrouille("assembleur"), "répartiteur débloqué, pas l'assembleur")
+
+
+func ouvrir_tout(s: Simulation) -> void:
+	for cle in ["bobineuse", "repartiteur", "assembleur", "nasse"]:
+		s.debloque.append(cle)
+	s.debloque.append("galerie2")
+	s.ouvrir_galerie(2)
+	s.debloque.append("galerie3")
+	s.ouvrir_galerie(3)
+	for t in s.stock:
+		s.stock[t] = 500
+
+
+func fer_et_plaques() -> void:
+	var s := Simulation.new()
+	ouvrir_tout(s)
+	# foreuse sur le fer (10,29), four en (11,29), coffre en (12,29)
+	s.placer("foreuse", Vector2i(10, 29), 0)
+	s.placer("four", Vector2i(11, 29), 0)
+	s.placer("coffre", Vector2i(12, 29), 0)
+	s.avancer(30.0)
+	var c := s.a(Vector2i(12, 29))
+	var plaques: int = c.sortie.count("plaque")
+	dit(plaques >= 8 and plaques <= 12, "fer → four → plaques (%d en 30 s)" % plaques)
+	dit(s.peut_placer("foreuse", Vector2i(19, 26)) == "La nacre se récolte avec une nasse", "foreuse refusée sur la nacre")
+
+
+func nasse() -> void:
+	var s := Simulation.new()
+	ouvrir_tout(s)
+	s.placer("nasse", Vector2i(19, 26), 0)
+	s.placer("coffre", Vector2i(20, 26), 0)
+	s.avancer(50.0)
+	dit(s.a(Vector2i(19, 26)).etat == "a_sec" and s.a(Vector2i(20, 26)).sortie.is_empty(), "la nasse attend à marée basse")
+	s.avancer(40.0)
+	var n: int = s.a(Vector2i(20, 26)).sortie.count("nacre")
+	dit(n >= 5, "la nasse pêche la nacre à marée haute (%d)" % n)
+
+
+func assembleur() -> void:
+	var s := Simulation.new()
+	ouvrir_tout(s)
+	var id := s.placer("assembleur", Vector2i(10, 10), 0)
+	var b: Dictionary = s.batiments[id]
+	s.placer("coffre", Vector2i(11, 10), 0)
+	for i in 2:
+		s._livrer(b, "plaque", Vector2i(9, 10))
+	for i in 6:
+		s._livrer(b, "fil", Vector2i(9, 10))
+	dit(not s.accepte(b, "cuivre", Vector2i(9, 10)), "l'assembleur refuse le cuivre")
+	dit(not s.accepte(b, "plaque", Vector2i(11, 10)), "rien n'entre par la sortie")
+	s.avancer(11.0)
+	dit(s.a(Vector2i(11, 10)).sortie.count("circuit") == 2, "2 plaques + 6 fils → 2 circuits")
+	for i in 2:
+		s._livrer(b, "circuit", Vector2i(9, 10))
+		s._livrer(b, "nacre", Vector2i(9, 10))
+	s._livrer(b, "lentille", Vector2i(9, 10))
+	s._livrer(b, "lingot", Vector2i(9, 10))
+	s.avancer(8.5)
+	var sortie: Array = s.a(Vector2i(11, 10)).sortie
+	dit(sortie.count("lanterne") == 1 and sortie.count("lentille") == 0, "la lanterne passe en premier")
+	s.avancer(4.5)
+	dit(sortie.count("lentille") == 1, "puis la lentille (2 nacres + 1 lingot)")
+
+
+func repartiteur() -> void:
+	var s := Simulation.new()
+	ouvrir_tout(s)
+	# foreuse (13,8) → répartiteur (14,8) → coffres au nord, à l'est et au sud
+	s.placer("foreuse", Vector2i(13, 8), 0)
+	s.placer("repartiteur", Vector2i(14, 8), 0)
+	s.placer("coffre", Vector2i(14, 7), 3)
+	s.placer("coffre", Vector2i(15, 8), 0)
+	s.placer("coffre", Vector2i(14, 9), 1)
+	s.avancer(25.0)
+	var n := [s.a(Vector2i(14, 7)).sortie.size(), s.a(Vector2i(15, 8)).sortie.size(), s.a(Vector2i(14, 9)).sortie.size()]
+	dit(n.min() >= 3 and n.max() - n.min() <= 1, "le répartiteur partage en trois (%s)" % str(n))
+	dit(s.a(Vector2i(13, 8)).sortie.size() <= 1, "rien ne repart vers la foreuse")
+
+
+func ancienne_partie() -> void:
+	# Une partie du lot 1 terminée : 6 objectifs, four en train de fondre, sans recette enregistrée.
+	var d := {"version": 1, "temps": 500.0, "objectif": 6, "debloque": ["bobineuse"], "stock": {"lingot": 10, "fil": 70},
+		"livres": {"lingot": 80, "fil": 70}, "reserve": {}, "prochain_id": 5,
+		"batiments": [{"id": 3, "type": "four", "x": 15, "y": 8, "dir": 0, "entree": {"cuivre": 2}, "sortie": [],
+			"progres": 0.5, "en_cours": true, "objets": []}]}
+	var s := Simulation.depuis_dict(d)
+	dit(s.galerie_ouverte(2) and s.h(Vector2i(9, 29)) == 2, "ancienne partie : la Galerie du Fer s'ouvre")
+	dit(s.objectif == 6 and not s.verrouille("repartiteur"), "ancienne partie : objectif 7 et répartiteur")
+	s.avancer(2.0)
+	dit(s.a(Vector2i(15, 8)).sortie.has("lingot"), "ancienne partie : le four finit son lingot")

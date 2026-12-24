@@ -1,6 +1,6 @@
 ## Le jeu : relie la simulation, le monde 3D, la caméra, la construction et l'interface.
 ## Sauvegarde automatique sur l'appareil, calcul du temps d'absence au retour.
-## Capture sans joueur : godot -- capture image.png [secondes de marée]
+## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2]
 extends Node3D
 
 const FICHIER := "user://partie.json"
@@ -12,6 +12,7 @@ var monde: Monde
 var cam: CameraGrotte
 var construction: Construction
 var interface: Interface
+var sons: Sons
 
 var _accu := 0.0
 var _depuis_sauvegarde := 0.0
@@ -20,18 +21,20 @@ var _capture := ""
 
 
 func _ready() -> void:
+	_reglages.load(REGLAGES)
 	var args := OS.get_cmdline_user_args()
 	var absence := 0.0
 	if args.size() >= 2 and args[0] == "capture":
 		_capture = args[1]
 		sim = Simulation.new()
 		demo(sim)
+		if args.size() >= 4 and args[3] == "lot2":
+			demo_lot2(sim)
 		sim.avancer(float(args[2]) if args.size() >= 3 else 40.0)
 	else:
 		var lu := _charger()
 		sim = lu[0]
 		absence = lu[1]
-	_reglages.load(REGLAGES)
 	monde = Monde.new(sim)
 	add_child(monde)
 	cam = CameraGrotte.new()
@@ -40,12 +43,23 @@ func _ready() -> void:
 	add_child(cam)
 	construction = Construction.new(sim, monde, cam)
 	add_child(construction)
+	sons = Sons.new()
+	sons.sim = sim
+	sons.volume = float(_reglages.get_value("jeu", "son", 1.0))
+	sons.musique = bool(_reglages.get_value("jeu", "musique", true))
+	add_child(sons)
+	construction.son.connect(func(nom): sons.jouer(nom))
 	interface = Interface.new(sim, construction)
+	interface.sons = sons
 	interface.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(interface)
 	interface.outil_demande.connect(construction.choisir)
 	interface.qualite_changee.connect(_qualite)
 	interface.recommencer_demande.connect(_recommencer)
+	interface.reglage_son.connect(func(v, m):
+		_reglages.set_value("jeu", "son", v)
+		_reglages.set_value("jeu", "musique", m)
+		_reglages.save(REGLAGES))
 	interface.qualite_haute = bool(_reglages.get_value("jeu", "qualite_haute", true))
 	interface._texte_qualite()
 	monde.regler_qualite(interface.qualite_haute)
@@ -54,6 +68,15 @@ func _ready() -> void:
 		interface.montrer_aide(false)
 		cam.distance = 17.0
 		cam.distance_cible = 17.0
+		if args.size() >= 5:
+			var v := args[4].split(",")
+			cam.cible = Vector3(float(v[0]), 0.5, float(v[1]))
+			cam.distance = float(v[2])
+			cam.distance_cible = cam.distance
+		elif args.size() >= 4 and args[3] == "lot2":
+			cam.cible = Vector3(17, 0.5, 28)
+			cam.distance = 22.0
+			cam.distance_cible = 22.0
 		_faire_capture.call_deferred()
 		return
 	interface.montrer_aide(not bool(_reglages.get_value("jeu", "aide_vue", false)))
@@ -148,6 +171,7 @@ func _recommencer() -> void:
 	monde.changer_sim(sim)
 	construction.changer_sim(sim)
 	interface.changer_sim(sim)
+	sons.sim = sim
 	sauver()
 	interface.dire("Nouvelle partie : la grotte est à toi.")
 
@@ -177,6 +201,34 @@ static func demo(s: Simulation) -> void:
 	s.placer("moulin", Vector2i(22, 11), 0)
 	s.placer("moulin", Vector2i(24, 12), 0)
 	s.stock.lingot = 0
+
+
+## Les galeries ouvertes, une chaîne de fer et une nasse dans la lagune.
+static func demo_lot2(s: Simulation) -> void:
+	for cle in ["repartiteur", "assembleur", "nasse", "galerie2", "galerie3"]:
+		if not s.debloque.has(cle):
+			s.debloque.append(cle)
+	s.ouvrir_galerie(2)
+	s.ouvrir_galerie(3)
+	for t in s.stock:
+		s.stock[t] = 300
+	s.placer("foreuse", Vector2i(10, 29), 0)
+	s.placer("four", Vector2i(11, 29), 0)
+	for x in [12, 13]:
+		s.placer("filament", Vector2i(x, 29), 0)
+	s.placer("assembleur", Vector2i(14, 29), 0)
+	s.placer("filament", Vector2i(15, 29), 0)
+	s.placer("nasse", Vector2i(19, 26), 0)
+	for x in [20, 21]:
+		s.placer("filament", Vector2i(x, 26), 0)
+	s.placer("repartiteur", Vector2i(22, 26), 0)
+	s.placer("coffre", Vector2i(22, 25), 3)
+	s.placer("coffre", Vector2i(23, 26), 0)
+	s.placer("coffre", Vector2i(22, 27), 1)
+	s.placer("moulin", Vector2i(24, 30), 0)
+	s.placer("moulin", Vector2i(25, 30), 0)
+	for t in s.stock:
+		s.stock[t] = 0
 
 
 func _faire_capture() -> void:

@@ -4,6 +4,7 @@ extends Node
 
 signal message(texte: String)
 signal outil_change(outil: String)
+signal son(nom: String)
 
 const MAX_ANNULER := 60
 
@@ -61,6 +62,7 @@ func changer_sim(s: Simulation) -> void:
 func choisir(o: String) -> void:
 	if o != "" and o != "demolir" and sim.verrouille(o):
 		message.emit("%s : pas encore débloqué" % Donnees.BATIMENTS[o].nom)
+		son.emit("refus")
 		return
 	outil = "" if o == outil and o != "" else o
 	_appuye = false
@@ -71,6 +73,7 @@ func choisir(o: String) -> void:
 		_fantome = null
 		_fantome_type = ""
 	outil_change.emit(outil)
+	son.emit("clic")
 
 
 func _input(event: InputEvent) -> void:
@@ -226,10 +229,12 @@ func _poser_un(c: Vector2i) -> void:
 	var raison := sim.peut_placer(outil, c)
 	if raison != "":
 		message.emit(raison)
+		son.emit("refus")
 		return
 	var id := sim.placer(outil, c, dir)
 	if id > 0:
 		_memoriser([{"op": "pose", "type": outil, "c": c, "dir": dir}])
+		son.emit("pose")
 
 
 func _poser_trace() -> void:
@@ -254,8 +259,11 @@ func _poser_trace() -> void:
 		etapes.append({"op": "pose", "type": "filament", "c": e.c, "dir": e.dir})
 	if refus != "":
 		message.emit(refus)
+		if etapes.is_empty():
+			son.emit("refus")
 	if not etapes.is_empty():
 		_memoriser(etapes)
+		son.emit("pose")
 	_trace.mesh = null
 
 
@@ -265,9 +273,11 @@ func _demolir_sous(c: Vector2i) -> void:
 		return
 	if b.type == "coeur":
 		message.emit("Le Cœur de la grotte ne se démolit pas")
+		son.emit("refus")
 		return
 	_demolis.append({"op": "retrait", "type": b.type, "c": b.c, "dir": b.dir})
 	sim.retirer(b.id)
+	son.emit("retrait")
 
 
 func _memoriser(etapes: Array) -> void:
@@ -292,6 +302,7 @@ func annuler() -> void:
 			if sim.placer(e.type, e.c, e.dir) == 0:
 				rate = true
 	message.emit("Annulé" if not rate else "Annulé en partie (il manque des lingots)")
+	son.emit("retrait")
 
 
 ## Le texte d'aide pour la case survolée (vide s'il n'y a rien d'intéressant).
@@ -303,8 +314,12 @@ func info_survol() -> String:
 		if outil != "" and outil != "demolir" and outil != "filament":
 			var r := sim.peut_placer(outil, survol)
 			return r
-		if sim.a_gisement(survol):
-			return "Gisement de cuivre %s" % ("bas : riche, mais noyé à marée haute" if sim.h(survol) == 0 else "haut : lent, mais à l'abri")
+		match sim.sorte_gisement(survol):
+			1, 2:
+				var nom := "cuivre" if sim.sorte_gisement(survol) == 1 else "fer"
+				return "Gisement de %s %s" % [nom, "bas : riche, mais noyé à marée haute" if sim.h(survol) == 0 else "haut : lent, mais à l'abri"]
+			3:
+				return "Banc de nacre : pour une nasse, qui ne pêche qu'à marée haute"
 		if sim.h(survol) == 0:
 			return "Case basse : noyée à marée haute" if not sim.noyee(survol) else "Sous l'eau (marée haute)"
 		return ""
@@ -319,12 +334,18 @@ func info_survol() -> String:
 			lignes.append("Produit %.1f énergie/s" % float(b.progres) if float(b.progres) > 0.0 else "À l'arrêt : la mer doit bouger")
 		"coffre":
 			lignes.append("%d / %d objets" % [b.sortie.size(), Simulation.COFFRE_MAX])
+		"repartiteur":
+			lignes.append("%d objet(s) à partager" % b.sortie.size())
 		_:
 			lignes.append(etat_texte(b.etat))
-			if def.has("recette"):
-				var r: Dictionary = Donnees.RECETTES[def.recette]
-				var e: String = r.entree.keys()[0]
-				lignes.append("En attente : %d %s" % [int(b.entree.get(e, 0)), String(Donnees.OBJETS[e].nom).to_lower()])
+			if b.en_cours and b.recette != "":
+				lignes.append("Fabrique : %s (%d %%)" % [String(Donnees.OBJETS[Donnees.RECETTES[b.recette].sortie.keys()[0]].nom).to_lower(), int(float(b.progres) * 100.0)])
+			var attente: Array[String] = []
+			for t in Donnees.OBJETS:
+				if int(b.entree.get(t, 0)) > 0:
+					attente.append("%d %s" % [int(b.entree[t]), String(Donnees.OBJETS[t].nom).to_lower()])
+			if not attente.is_empty():
+				lignes.append("Reçu : " + ", ".join(attente))
 	return "\n".join(lignes)
 
 
@@ -335,4 +356,5 @@ static func etat_texte(e: String) -> String:
 		"energie": return "Pas assez d'énergie"
 		"bloque": return "Bloquée : rien ne prend ce qu'elle produit"
 		"attend": return "Attend de la matière"
+		"a_sec": return "À sec : attend la marée haute pour pêcher"
 	return "…"
