@@ -6,6 +6,7 @@ signal outil_demande(outil: String)
 signal qualite_changee(haute: bool)
 signal recommencer_demande
 signal reglage_son(volume: float, musique: bool)
+signal compte_demande
 
 const TURQUOISE := Color("3de0d0")
 const CUIVRE := Color("d9a456")
@@ -33,8 +34,13 @@ var _messages: VBoxContainer
 var _aide: PanelContainer
 var _menu: PanelContainer
 var _bouton_qualite: Button
+var bouton_compte: Button
 var _confirmer := false
 var _theme: Theme
+
+
+func theme_jeu() -> Theme:
+	return _theme
 
 
 func _init(s: Simulation, c: Construction) -> void:
@@ -224,7 +230,7 @@ func _faire_outils(racine: Control) -> void:
 	for t in Donnees.OUTILS + ["demolir"]:
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(98, 58)
+		b.custom_minimum_size = Vector2(90, 58)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func(): outil_demande.emit(t))
 		b.mouse_entered.connect(func(): _aide_outil(t))
@@ -269,7 +275,8 @@ func _faire_aide(racine: Control) -> void:
 		[_touches_rotation(), "tourner la vue"],
 		["Molette", "zoomer"],
 		["Clic du milieu glissé", "déplacer la vue"],
-		["1 à 9", "choisir un bâtiment"],
+		["0 à 9", "choisir un bâtiment"],
+		["Clic sur un quai", "choisir l'ami qui reçoit les colis"],
 		["Clic gauche", "construire (filament : clic et glisser)"],
 		["R (Maj + R)", "tourner le bâtiment"],
 		["X", "démolir (clic ou glisser)"],
@@ -334,6 +341,10 @@ func _faire_menu(racine: Control) -> void:
 	reprendre.text = "Reprendre"
 	reprendre.pressed.connect(fermer_menu)
 	v.add_child(reprendre)
+	bouton_compte = Button.new()
+	bouton_compte.text = "Compte joueur et amis"
+	bouton_compte.pressed.connect(func(): compte_demande.emit())
+	v.add_child(bouton_compte)
 	_bouton_qualite = Button.new()
 	_bouton_qualite.pressed.connect(func():
 		qualite_haute = not qualite_haute
@@ -489,7 +500,7 @@ func _process(_delta: float) -> void:
 	if sim.objectif < Donnees.OBJECTIFS.size():
 		_objectif_texte.text = "%s\n%d / %d" % [Donnees.OBJECTIFS[sim.objectif].texte, av.x, av.y]
 	else:
-		_objectif_texte.text = "Tous les objectifs du lot 1 sont atteints. Profite de ta grotte !"
+		_objectif_texte.text = "Tous les objectifs sont atteints. Profite de ta grotte, et envoie des colis à tes amis !"
 	_objectif_barre.max_value = av.y
 	_objectif_barre.value = av.x
 	for t in Donnees.OUTILS:

@@ -566,6 +566,18 @@ static func modele(type: String) -> Node3D:
 				rotor.add_child(barre)
 			rotor.add_child(_cylindre(0.3, 0.3, 0.04, "laiton", Vector3(0, 0.52, 0), 10))
 			rotor.add_child(_sphere(0.08, "nacre", Vector3(0, 0.15, 0), 0.6))
+		"quai":
+			# Une petite jetée de bois sur pilotis, une caisse et une bouée qui monte quand un colis part.
+			n.add_child(_boite(Vector3(0.84, 0.08, 0.84), "laiton_sombre", Vector3(0, 0.24, 0)))
+			for k in 4:
+				var px := -0.34 if k % 2 == 0 else 0.34
+				var pz := -0.34 if k < 2 else 0.34
+				n.add_child(_cylindre(0.05, 0.05, 0.28, "laiton", Vector3(px, 0.12, pz), 6))
+			n.add_child(_boite(Vector3(0.36, 0.3, 0.36), "laiton", Vector3(-0.12, 0.43, -0.1)))
+			n.add_child(_boite(Vector3(0.38, 0.05, 0.38), "turquoise", Vector3(-0.12, 0.6, -0.1)))
+			rotor.position = Vector3(0.22, 0.3, 0.22)
+			rotor.add_child(_cylindre(0.02, 0.02, 0.5, "laiton", Vector3(0, 0.25, 0), 4))
+			rotor.add_child(_sphere(0.09, "turquoise", Vector3(0, 0.55, 0)))
 		"coeur":
 			n.add_child(_cylindre(0.85, 0.95, 0.25, "pierre", Vector3(0, 0.12, 0), 8))
 			for k in 3:
@@ -772,6 +784,11 @@ func _animer(delta: float) -> void:
 					rotor.rotation.y += delta * 4.0
 			"nasse":
 				rotor.position.y = sin(t * 2.0) * 0.03 if marche else 0.0
+			"quai":
+				# La bouée saute à chaque colis envoyé (b.progres passe à 1), puis redescend doucement.
+				var p := float(b.progres)
+				rotor.position.y = 0.3 + p * 0.25 + sin(t * 2.0) * 0.015
+				b.progres = maxf(0.0, p - delta * 0.8)
 			"moulin":
 				rotor.rotation.z -= delta * float(b.progres) * 0.8
 			"four":

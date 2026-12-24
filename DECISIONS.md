@@ -27,3 +27,15 @@
 - **Répartiteur** : chacun son tour vers les trois côtés d'où l'objet n'est pas venu, en sautant ceux qui sont pleins.
 - **Sons fabriqués par le code** (petits échantillons calculés au démarrage, une cloche transposée pour la musique) :
   aucun fichier, aucune licence, quelques centaines de millisecondes au lancement.
+- **24/12/2026, lot 3** : validé par le patron humain (« c'est fusionné, continue »).
+- **Le compte du studio, pas un compte du jeu** : mêmes pseudo, mot de passe et amis que Ricochet ou Bloomfall
+  (`compte.gd` repris de Bloomfall). Les collections du jeu sont fermées : tout passe par les routes `/api/grotte/…`,
+  qui vérifient et limitent (partie de 1,5 million de caractères au plus, une sauvegarde par 10 s ; colis de 1 à
+  500 objets connus, 60 par heure, 100 en attente chez un même joueur).
+- **Colis seulement vers un ami qui nous a ajouté aussi** : personne ne reçoit de colis non désirés.
+- **Un colis reçu va au stock du Cœur, pas aux livraisons** : les objectifs se gagnent avec sa propre usine,
+  les colis servent à construire.
+- **Colis refusé = retour sur le quai** (ou au Cœur si le quai a été démoli) : rien ne se perd quand le serveur dort.
+- **Pas de sauvegarde en ligne tant que le joueur n'a pas choisi** quelle partie garder, quand celle trouvée en
+  ligne n'est pas la dernière qu'il a lui-même envoyée (`user://en_ligne.cfg`) : on n'écrase jamais une partie
+  d'un autre appareil sans demander.

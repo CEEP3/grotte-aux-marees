@@ -45,7 +45,10 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 - `scripts/simulation.gd` : la simulation, **sans affichage**, à pas fixe (20 par seconde), déterministe.
   `scripts/donnees.gd` : bâtiments, recettes, objectifs et carte (tout ce qui se règle).
 - `scripts/monde.gd` (3D), `camera.gd`, `construction.gd`, `interface.gd`, `sons.gd` (sons fabriqués au démarrage),
-  `main.gd` (sauvegarde, absence).
+  `main.gd` (sauvegarde, absence), `compte.gd` (compte joueur du studio), `en_ligne.gd` (sauvegarde en ligne,
+  amis, colis).
+- `serveur/` : le code du jeu dans PocketBase (collections `grotte_parties` et `grotte_colis`, routes
+  `/api/grotte/…`). Le déployeur du serveur le copie dans PocketBase après chaque fusion.
 
 ### Essais
 
@@ -55,6 +58,16 @@ sh outils/godot.sh godot --headless -s tests/simulation.gd   # les règles
 sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier
 sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2] [x,z,distance]
 sh outils/exporter.sh                                         # build/web : version web + .exe Windows
+```
+
+Essais de la partie en ligne, sur un **PocketBase d'essai** (jamais celui du serveur) : un `pb_data` vide, avec
+les migrations et les hooks du Studio (`Studio/serveur/`) et de `serveur/`, lancé sur le port 8191
+(image `socle-pocketbase`, `--network host`). Puis :
+
+```sh
+docker run --rm --network host -v "$PWD/tests":/e -w /e node:22-alpine node serveur.mjs      # les routes
+docker run --rm --init --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/projet -w /projet \
+  ceep3/godot:4.8 godot --headless -s tests/en_ligne.gd -- http://127.0.0.1:8191/api            # le jeu
 ```
 
 Les scripts lancent Godot dans l'image du serveur (`ceep3/godot:4.8`), sur 4 cœurs au plus.
