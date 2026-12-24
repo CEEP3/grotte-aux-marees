@@ -5,6 +5,7 @@ extends Node
 signal message(texte: String)
 signal outil_change(outil: String)
 signal son(nom: String)
+signal quai_clique(id: int)
 
 const MAX_ANNULER := 60
 
@@ -111,7 +112,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_appuye = true
 				_debut = survol
 				_demolis.clear()
-				if outil == "demolir":
+				if outil == "" and sim.a(survol).get("type", "") == "quai":
+					quai_clique.emit(int(sim.a(survol).id))
+					_appuye = false
+				elif outil == "demolir":
 					_demolir_sous(survol)
 				elif outil != "" and outil != "filament":
 					_poser_un(survol)
@@ -336,6 +340,11 @@ func info_survol() -> String:
 			lignes.append("%d / %d objets" % [b.sortie.size(), Simulation.COFFRE_MAX])
 		"repartiteur":
 			lignes.append("%d objet(s) à partager" % b.sortie.size())
+		"quai":
+			lignes.append("%d / %d objets en attente" % [sim.contenu_quai(b), Simulation.QUAI_MAX])
+			lignes.append(("Destinataire : %s" % b.dest) if b.dest != "" else "Pas de destinataire : clic pour choisir un ami")
+			if String(b.get("colis_msg", "")) != "":
+				lignes.append(String(b.colis_msg))
 		_:
 			lignes.append(etat_texte(b.etat))
 			if b.en_cours and b.recette != "":

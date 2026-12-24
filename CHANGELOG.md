@@ -1,5 +1,15 @@
 # Journal des changements
 
+## 0.3.0 (lot 3)
+
+- **Compte joueur du studio** (le même que Ricochet ou Bloomfall) dans le menu : se connecter, créer un compte.
+- **Sauvegarde en ligne** toutes les 3 minutes quand on est connecté. Si une autre partie est trouvée en ligne (autre
+  PC, navigateur), le jeu demande laquelle garder.
+- **Amis** : ceux du compte du studio, communs à tous les jeux ; on les ajoute et on les retire depuis le jeu.
+- **Quai des colis** (touche 0, débloqué avec la Galerie du Fer) : tout ce qui y arrive part chez l'ami choisi
+  (clic sur le quai), un colis toutes les 15 s. Les colis reçus arrivent dans le Cœur.
+- Le serveur dort la nuit : alors rien ne part, les colis attendent sur le quai et la partie reste sur l'appareil.
+
 ## 0.2.0 (lot 2)
 
 - Deux galeries qui s'ouvrent avec les objectifs : la Galerie du Fer et la Lagune de nacre (carte de 34 × 40 cases).

@@ -18,6 +18,8 @@ const SORTIE_MAX := 4
 const ENTREE_MAX := 4
 const COFFRE_MAX := 40
 const REPARTITEUR_MAX := 2
+const QUAI_MAX := 100            ## objets en attente sur un quai des colis
+const COLIS_MAX := 500           ## objets par colis (la limite du serveur)
 const ENERGIE_COEUR := 2.0
 const MOULIN_MOUVEMENT := 4.0
 const MOULIN_HAUTE := 1.0
@@ -260,7 +262,7 @@ func _ajouter(type: String, c: Vector2i, dir: int) -> int:
 	var b := {
 		"id": id, "type": type, "c": c, "dir": posmod(dir, 4), "entree": {}, "sortie": [], "depuis": [],
 		"progres": 0.0, "en_cours": false, "recette": "", "etat": "", "objets": [], "tour": 0,
-		"entree_dir": posmod(dir + 2, 4),
+		"entree_dir": posmod(dir + 2, 4), "dest": "",
 	}
 	batiments[id] = b
 	for k in cellules(type, c):
@@ -279,6 +281,10 @@ func retirer(id: int) -> bool:
 	if b.type == "coffre":
 		for t in b.sortie:
 			_livrer_coeur(t)
+	if b.type == "quai":
+		for t in b.entree:
+			for i in int(b.entree[t]):
+				_livrer_coeur(t)
 	if b.type != "filament":
 		reserve[b.type] = int(reserve.get(b.type, 0)) + 1
 	for k in cellules(b.type, b.c):
@@ -564,6 +570,8 @@ func accepte(b: Dictionary, t: String, depuis: Vector2i) -> bool:
 			return b.sortie.size() < REPARTITEUR_MAX
 		"coffre":
 			return devant(b) != depuis and b.sortie.size() < COFFRE_MAX
+		"quai":
+			return Donnees.OBJETS.has(t) and contenu_quai(b) < QUAI_MAX
 	if not AVEC_SORTIE.has(b.type) or devant(b) == depuis:
 		return false
 	return int(b.entree.get(t, 0)) < capacite(b, t)
@@ -587,6 +595,71 @@ func _livrer_coeur(t: String) -> void:
 	stock[t] = int(stock.get(t, 0)) + 1
 	livres[t] = int(livres.get(t, 0)) + 1
 	_cycle_livres[t] = int(_cycle_livres.get(t, 0)) + 1
+
+
+# --- Le quai des colis ----------------------------------------------------------------------------
+
+## Le nombre d'objets qui attendent sur ce quai.
+func contenu_quai(b: Dictionary) -> int:
+	var n := 0
+	for t in b.entree:
+		n += int(b.entree[t])
+	return n
+
+
+## Les quais prêts à envoyer : ceux qui ont un destinataire et au moins un objet.
+func quais_prets() -> Array:
+	var res := []
+	var ids := batiments.keys()
+	ids.sort()
+	for id in ids:
+		var b: Dictionary = batiments[id]
+		if b.type == "quai" and b.dest != "" and contenu_quai(b) > 0:
+			res.append(id)
+	return res
+
+
+## Vide le quai dans un colis (500 objets au plus) : {} s'il n'y a rien à envoyer.
+func prendre_colis(id: int) -> Dictionary:
+	if not batiments.has(id) or batiments[id].type != "quai":
+		return {}
+	var b: Dictionary = batiments[id]
+	var contenu := {}
+	var total := 0
+	for t in Donnees.OBJETS:
+		var n := mini(int(b.entree.get(t, 0)), COLIS_MAX - total)
+		if n > 0:
+			contenu[t] = n
+			total += n
+			b.entree[t] = int(b.entree[t]) - n
+			if int(b.entree[t]) == 0:
+				b.entree.erase(t)
+	return contenu
+
+
+## Le colis n'est pas parti (serveur endormi, ami qui ne nous suit plus…) : il revient sur son quai,
+## ou au Cœur si le quai a été démoli entre-temps.
+func rendre_colis(id: int, contenu: Dictionary) -> void:
+	var b: Dictionary = batiments.get(id, {})
+	for t in contenu:
+		if not Donnees.OBJETS.has(t):
+			continue
+		if not b.is_empty() and b.type == "quai":
+			b.entree[t] = int(b.entree.get(t, 0)) + int(contenu[t])
+		else:
+			stock[t] = int(stock.get(t, 0)) + int(contenu[t])
+
+
+## Un colis reçu d'un ami arrive dans le Cœur (il ne compte pas pour les objectifs, qu'on gagne avec sa propre usine).
+func recevoir_colis(contenu: Dictionary) -> Dictionary:
+	var propre := {}
+	for t in contenu:
+		var n := int(contenu[t]) if (contenu[t] is int or contenu[t] is float) else 0
+		if Donnees.OBJETS.has(t) and n > 0:
+			n = mini(n, COLIS_MAX)
+			stock[t] = int(stock.get(t, 0)) + n
+			propre[t] = n
+	return propre
 
 
 # --- Objectifs ------------------------------------------------------------------------------------
@@ -663,7 +736,7 @@ func vers_dict() -> Dictionary:
 		bats.append({
 			"id": b.id, "type": b.type, "x": b.c.x, "y": b.c.y, "dir": b.dir, "entree": b.entree,
 			"sortie": b.sortie, "depuis": b.depuis.map(func(v): return [v.x, v.y]), "progres": b.progres,
-			"en_cours": b.en_cours, "recette": b.recette, "tour": b.tour,
+			"en_cours": b.en_cours, "recette": b.recette, "tour": b.tour, "dest": b.get("dest", ""),
 			"objets": b.objets.map(func(o): return [o.t, o.p]),
 		})
 	return {
@@ -710,7 +783,7 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 			"id": id, "type": String(e.type), "c": Vector2i(int(e.x), int(e.y)), "dir": int(e.dir),
 			"entree": {}, "sortie": Array(e.get("sortie", [])), "depuis": [], "progres": float(e.get("progres", 0.0)),
 			"en_cours": bool(e.get("en_cours", false)), "recette": String(e.get("recette", "")), "etat": "",
-			"objets": [], "tour": int(e.get("tour", 0)), "entree_dir": 0,
+			"objets": [], "tour": int(e.get("tour", 0)), "entree_dir": 0, "dest": String(e.get("dest", "")),
 		}
 		# Partie du lot 1 : chaque machine ne connaissait qu'une recette.
 		if b.en_cours and b.recette == "" and Donnees.BATIMENTS.has(b.type) and Donnees.BATIMENTS[b.type].has("recettes"):

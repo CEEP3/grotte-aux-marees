@@ -65,6 +65,10 @@ const BATIMENTS := {
 		"verrou": "nasse",
 		"aide": "Se pose sur un banc de nacre. Ne travaille que sous l'eau, à marée haute : l'inverse des autres machines.",
 	},
+	"quai": {
+		"nom": "Quai des colis", "court": "Quai", "touche": 0, "cout": {"lingot": 20, "fil": 10}, "verrou": "quai",
+		"aide": "Tout ce qui arrive ici part chez l'ami choisi (clic sur le quai). Il faut être connecté au compte du studio.",
+	},
 	"coeur": {
 		"nom": "Cœur de la grotte", "court": "Cœur", "cout": {},
 		"aide": "Tout ce qui arrive ici est livré. Il donne un peu d'énergie.",
@@ -72,7 +76,7 @@ const BATIMENTS := {
 }
 
 ## Ordre de la barre d'outils.
-const OUTILS := ["filament", "foreuse", "four", "bobineuse", "moulin", "coffre", "repartiteur", "assembleur", "nasse"]
+const OUTILS := ["filament", "foreuse", "four", "bobineuse", "moulin", "coffre", "repartiteur", "assembleur", "nasse", "quai"]
 
 const RECETTES := {
 	"lingot": {"entree": {"cuivre": 1}, "sortie": {"lingot": 1}, "duree": 2.0},
@@ -94,8 +98,8 @@ const OBJECTIFS := [
 	{"texte": "Construis un moulin à marée sur une case basse", "poser": "moulin", "nombre": 1},
 	{"texte": "Livre 40 lingots au Cœur", "livrer": "lingot", "nombre": 40, "debloque": "bobineuse",
 		"bravo": "La bobineuse est débloquée (touche 4) !"},
-	{"texte": "Livre 60 fils de cuivre au Cœur", "livrer": "fil", "nombre": 60, "debloque": ["galerie2", "repartiteur"],
-		"bravo": "Les éboulis du sud s'effondrent : la Galerie du Fer est ouverte ! Répartiteur débloqué (touche 7)."},
+	{"texte": "Livre 60 fils de cuivre au Cœur", "livrer": "fil", "nombre": 60, "debloque": ["galerie2", "repartiteur", "quai"],
+		"bravo": "Les éboulis du sud s'effondrent : la Galerie du Fer est ouverte ! Répartiteur (touche 7) et quai des colis (touche 0) débloqués."},
 	{"texte": "Fonds le fer de la Galerie du Fer dans un four, et livre 30 plaques de fer", "livrer": "plaque", "nombre": 30,
 		"debloque": "assembleur", "bravo": "L'assembleur est débloqué (touche 8) !"},
 	{"texte": "Assemble des circuits (1 plaque + 3 fils) et livres-en 20", "livrer": "circuit", "nombre": 20,

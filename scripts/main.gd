@@ -1,6 +1,6 @@
 ## Le jeu : relie la simulation, le monde 3D, la caméra, la construction et l'interface.
 ## Sauvegarde automatique sur l'appareil, calcul du temps d'absence au retour.
-## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2]
+## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | compte]
 extends Node3D
 
 const FICHIER := "user://partie.json"
@@ -13,6 +13,7 @@ var cam: CameraGrotte
 var construction: Construction
 var interface: Interface
 var sons: Sons
+var en_ligne: EnLigne
 
 var _accu := 0.0
 var _depuis_sauvegarde := 0.0
@@ -60,6 +61,15 @@ func _ready() -> void:
 		_reglages.set_value("jeu", "son", v)
 		_reglages.set_value("jeu", "musique", m)
 		_reglages.save(REGLAGES))
+	en_ligne = EnLigne.new()
+	en_ligne.sim = sim
+	en_ligne.interface = interface
+	en_ligne.sons = sons
+	en_ligne.partie_locale = partie
+	add_child(en_ligne)
+	en_ligne.reprendre.connect(_reprendre_en_ligne)
+	interface.compte_demande.connect(en_ligne.ouvrir_compte)
+	construction.quai_clique.connect(en_ligne.ouvrir_quai)
 	interface.qualite_haute = bool(_reglages.get_value("jeu", "qualite_haute", true))
 	interface._texte_qualite()
 	monde.regler_qualite(interface.qualite_haute)
@@ -73,6 +83,12 @@ func _ready() -> void:
 			cam.cible = Vector3(float(v[0]), 0.5, float(v[1]))
 			cam.distance = float(v[2])
 			cam.distance_cible = cam.distance
+		elif args.size() >= 4 and args[3] == "compte":
+			sim.debloque.append("quai")
+			sim.stock.lingot = 50
+			sim.stock.fil = 50
+			sim.placer("quai", Vector2i(18, 9), 0)
+			en_ligne.ouvrir_compte()
 		elif args.size() >= 4 and args[3] == "lot2":
 			cam.cible = Vector3(17, 0.5, 28)
 			cam.distance = 22.0
@@ -100,6 +116,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if en_ligne and en_ligne.ouvert():
+		return
 	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
 		interface.ouvrir_menu()
 		get_viewport().set_input_as_handled()
@@ -120,10 +138,16 @@ func _notification(what: int) -> void:
 
 # --- Sauvegarde -----------------------------------------------------------------------------------
 
-func sauver() -> void:
-	_depuis_sauvegarde = 0.0
+## La partie telle qu'on la garde (sur l'appareil comme en ligne).
+func partie() -> Dictionary:
 	var d := sim.vers_dict()
 	d["date"] = Time.get_unix_time_from_system()
+	return d
+
+
+func sauver() -> void:
+	_depuis_sauvegarde = 0.0
+	var d := partie()
 	var f := FileAccess.open(FICHIER, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(d))
@@ -166,14 +190,32 @@ func _qualite(haute: bool) -> void:
 	_reglages.save(REGLAGES)
 
 
-func _recommencer() -> void:
-	sim = Simulation.new()
+func _changer_sim(s: Simulation) -> void:
+	sim = s
 	monde.changer_sim(sim)
 	construction.changer_sim(sim)
 	interface.changer_sim(sim)
 	sons.sim = sim
+	if en_ligne:
+		en_ligne.changer_sim(sim)
 	sauver()
+
+
+func _recommencer() -> void:
+	_changer_sim(Simulation.new())
 	interface.dire("Nouvelle partie : la grotte est à toi.")
+
+
+## La partie trouvée en ligne remplace celle de l'appareil ; le temps écoulé depuis compte comme une absence.
+func _reprendre_en_ligne(d: Dictionary) -> void:
+	if int(d.get("version", 0)) != 1:
+		interface.dire("La partie en ligne est illisible : on garde celle-ci.")
+		return
+	var absence := Time.get_unix_time_from_system() - float(d.get("date", Time.get_unix_time_from_system()))
+	_changer_sim(Simulation.depuis_dict(d))
+	interface.dire("Partie en ligne reprise.", 4.0)
+	if absence > 60.0:
+		_annoncer_absence(absence)
 
 
 # --- Démonstration (captures et essais) -----------------------------------------------------------

@@ -26,6 +26,7 @@ func _init() -> void:
 	assembleur()
 	repartiteur()
 	ancienne_partie()
+	quai()
 	print("Résultat : %s" % ("tout est bon" if echecs == 0 else "%d échec(s)" % echecs))
 	quit(1 if echecs > 0 else 0)
 
@@ -167,7 +168,7 @@ func galeries() -> void:
 
 
 func ouvrir_tout(s: Simulation) -> void:
-	for cle in ["bobineuse", "repartiteur", "assembleur", "nasse"]:
+	for cle in ["bobineuse", "repartiteur", "assembleur", "nasse", "quai"]:
 		s.debloque.append(cle)
 	s.debloque.append("galerie2")
 	s.ouvrir_galerie(2)
@@ -255,3 +256,46 @@ func ancienne_partie() -> void:
 	dit(s.objectif == 6 and not s.verrouille("repartiteur"), "ancienne partie : objectif 7 et répartiteur")
 	s.avancer(2.0)
 	dit(s.a(Vector2i(15, 8)).sortie.has("lingot"), "ancienne partie : le four finit son lingot")
+
+
+func quai() -> void:
+	var s := Simulation.new()
+	dit(s.verrouille("quai"), "quai : verrouillé au début")
+	var d := {"version": 1, "objectif": 6, "debloque": [], "stock": {}, "livres": {}, "reserve": {}, "batiments": []}
+	dit(not Simulation.depuis_dict(d).verrouille("quai"), "quai : débloqué pour une partie qui a passé l'objectif 6")
+	ouvrir_tout(s)
+	# foreuse (13,8) → four (14,8) → quai (15,8)
+	s.placer("foreuse", Vector2i(13, 8), 0)
+	s.placer("four", Vector2i(14, 8), 0)
+	var id := s.placer("quai", Vector2i(15, 8), 0)
+	dit(id > 0, "quai : posé")
+	s.avancer(20.0)
+	var q: Dictionary = s.batiments[id]
+	var n := s.contenu_quai(q)
+	dit(n >= 5 and int(q.entree.get("lingot", 0)) == n, "quai : il reçoit les lingots (%d)" % n)
+	dit(s.quais_prets().is_empty(), "quai : sans destinataire, rien n'est prêt")
+	q.dest = "ami"
+	dit(s.quais_prets() == [id], "quai : avec destinataire, il est prêt")
+	var colis := s.prendre_colis(id)
+	dit(int(colis.get("lingot", 0)) == n and s.contenu_quai(q) == 0, "quai : le colis vide le quai")
+	s.rendre_colis(id, colis)
+	dit(s.contenu_quai(q) == n, "quai : un colis refusé revient sur le quai")
+	q.entree = {"lingot": 90}
+	dit(s.accepte(q, "lingot", Vector2i(14, 8)), "quai : accepte sous 100")
+	q.entree = {"lingot": 100}
+	dit(not s.accepte(q, "lingot", Vector2i(14, 8)), "quai : plein à 100")
+	q.entree = {"lingot": 400, "fil": 300}
+	var gros := s.prendre_colis(id)
+	dit(int(gros.lingot) + int(gros.get("fil", 0)) == 500 and s.contenu_quai(q) == 200, "quai : 500 objets au plus par colis")
+	var avant := int(s.stock.get("lingot", 0))
+	var avant_livres := int(s.livres.get("lingot", 0))
+	var recu := s.recevoir_colis({"lingot": 7, "or": 3, "fil": -2})
+	dit(int(s.stock.lingot) == avant + 7 and recu.size() == 1, "quai : un colis reçu arrive au Cœur (objets inconnus ignorés)")
+	dit(int(s.livres.get("lingot", 0)) == avant_livres, "quai : un colis reçu ne compte pas pour les objectifs")
+	var sauve := Simulation.depuis_dict(s.vers_dict())
+	dit(String(sauve.batiments[id].dest) == "ami" and sauve.contenu_quai(sauve.batiments[id]) == 200, "quai : destinataire et contenu sauvegardés")
+	var st := int(s.stock.get("fil", 0))
+	s.retirer(id)
+	dit(int(s.stock.get("fil", 0)) == st + 200 and int(s.reserve.get("quai", 0)) == 1, "quai : démoli, son contenu va au Cœur")
+	s.rendre_colis(id, {"fil": 5})
+	dit(int(s.stock.get("fil", 0)) == st + 205, "quai : un colis refusé d'un quai démoli va au Cœur")
