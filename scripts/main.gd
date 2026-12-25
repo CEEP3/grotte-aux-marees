@@ -1,9 +1,10 @@
 ## Le jeu : relie la simulation, le monde 3D, la caméra, la construction et l'interface.
 ## Sauvegarde automatique sur l'appareil, calcul du temps d'absence au retour.
-## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | phare | compte]
+## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | phare | compte | aide]
 extends Node3D
 
-const FICHIER := "user://partie.json"
+const FICHIER := "user://partie.json"     ## la partie 1 (les parties 2 et 3 : partie-2.json, partie-3.json)
+const VITESSES := [1, 2, 3]
 const REGLAGES := "user://reglages.cfg"
 const SAUVER_TOUTES := 20.0
 
@@ -16,6 +17,8 @@ var sons: Sons
 var en_ligne: EnLigne
 
 var _accu := 0.0
+var vitesse := 1
+var emplacement := 1
 var _depuis_sauvegarde := 0.0
 var _reglages := ConfigFile.new()
 var _capture := ""
@@ -23,6 +26,7 @@ var _capture := ""
 
 func _ready() -> void:
 	_reglages.load(REGLAGES)
+	emplacement = clampi(int(_reglages.get_value("jeu", "emplacement", 1)), 1, 3)
 	var args := OS.get_cmdline_user_args()
 	var absence := 0.0
 	if args.size() >= 2 and args[0] == "capture":
@@ -72,12 +76,28 @@ func _ready() -> void:
 	en_ligne.reprendre.connect(_reprendre_en_ligne)
 	interface.compte_demande.connect(en_ligne.ouvrir_compte)
 	construction.quai_clique.connect(en_ligne.ouvrir_quai)
+	interface.vitesse_demandee.connect(changer_vitesse)
+	interface.taille_changee.connect(func(g):
+		_reglages.set_value("jeu", "texte_grand", g)
+		_reglages.save(REGLAGES))
+	interface.guide_change.connect(func(oui):
+		monde.guide_actif = oui
+		_reglages.set_value("jeu", "guide", oui)
+		_reglages.save(REGLAGES))
+	interface.emplacement_demande.connect(changer_emplacement)
+	interface.resume_emplacement = resume_emplacement
+	interface.emplacement = emplacement
+	en_ligne.actif = emplacement == 1
+	interface.texte_grand = bool(_reglages.get_value("jeu", "texte_grand", false))
+	interface._ajuster_taille()
+	interface.guide_oui = bool(_reglages.get_value("jeu", "guide", true))
+	monde.guide_actif = interface.guide_oui
 	interface.qualite_haute = bool(_reglages.get_value("jeu", "qualite_haute", true))
 	interface._texte_qualite()
 	monde.regler_qualite(interface.qualite_haute)
 	get_tree().set_auto_accept_quit(false)
 	if _capture != "":
-		interface.montrer_aide(false)
+		interface.montrer_aide(args.size() >= 4 and args[3] == "aide")
 		cam.distance = 17.0
 		cam.distance_cible = 17.0
 		if args.size() >= 5:
@@ -112,7 +132,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _capture != "":
 		return
-	_accu += minf(delta, 0.25)
+	_accu += minf(delta, 0.25) * vitesse
 	while _accu >= Simulation.PAS:
 		sim.pas()
 		_accu -= Simulation.PAS
@@ -130,6 +150,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and (event as InputEventKey).physical_keycode == KEY_H:
 		interface.montrer_aide(true)
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_F \
+			and not (event as InputEventKey).ctrl_pressed:
+		changer_vitesse()
+		get_viewport().set_input_as_handled()
 
 
 func _notification(what: int) -> void:
@@ -152,10 +176,14 @@ func partie() -> Dictionary:
 	return d
 
 
+static func fichier(n: int) -> String:
+	return FICHIER if n == 1 else "user://partie-%d.json" % n
+
+
 func sauver() -> void:
 	_depuis_sauvegarde = 0.0
 	var d := partie()
-	var f := FileAccess.open(FICHIER, FileAccess.WRITE)
+	var f := FileAccess.open(fichier(emplacement), FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(d))
 		f.close()
@@ -163,8 +191,9 @@ func sauver() -> void:
 
 ## Rend [simulation, secondes d'absence].
 func _charger() -> Array:
-	if FileAccess.file_exists(FICHIER):
-		var texte := FileAccess.get_file_as_string(FICHIER)
+	var nom := fichier(emplacement)
+	if FileAccess.file_exists(nom):
+		var texte := FileAccess.get_file_as_string(nom)
 		var d = JSON.parse_string(texte)
 		if d is Dictionary and int(d.get("version", 0)) == 1:
 			var s := Simulation.depuis_dict(d)
@@ -208,6 +237,48 @@ func _changer_sim(s: Simulation) -> void:
 	sauver()
 
 
+## ×1 → ×2 → ×3 → ×1. La simulation reste à pas fixe : elle fait simplement plus de pas par image.
+func changer_vitesse() -> void:
+	vitesse = VITESSES[(VITESSES.find(vitesse) + 1) % VITESSES.size()]
+	interface.montrer_vitesse(vitesse)
+	interface.dire("Vitesse ×%d" % vitesse, 1.5)
+
+
+## « objectif 5 / 18 », « vide » ou « terminée » : pour les boutons des parties du menu.
+func resume_emplacement(n: int) -> String:
+	var nb := Donnees.OBJECTIFS.size()
+	var obj := -1
+	if n == emplacement:
+		obj = sim.objectif
+	elif FileAccess.file_exists(fichier(n)):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(fichier(n)))
+		if d is Dictionary:
+			obj = int(d.get("objectif", 0))
+	if obj < 0:
+		return "vide"
+	return "terminée" if obj >= nb else "objectif %d / %d" % [obj + 1, nb]
+
+
+## Passer à une autre partie : celle-ci est sauvegardée, l'autre reprend (ou commence si elle est vide).
+func changer_emplacement(n: int) -> void:
+	if n == emplacement or n < 1 or n > 3:
+		return
+	sauver()
+	var vide := not FileAccess.file_exists(fichier(n))
+	emplacement = n
+	_reglages.set_value("jeu", "emplacement", n)
+	_reglages.save(REGLAGES)
+	var lu := _charger()
+	_changer_sim(lu[0])
+	interface.emplacement = n
+	en_ligne.actif = n == 1
+	if n == 1:
+		en_ligne.reverifier()
+	interface.dire("Partie %d%s" % [n, " : nouvelle grotte" if vide else ""], 3.0)
+	if float(lu[1]) > 60.0:
+		_annoncer_absence(float(lu[1]))
+
+
 func _recommencer() -> void:
 	_changer_sim(Simulation.new())
 	interface.dire("Nouvelle partie : la grotte est à toi.")
@@ -218,6 +289,13 @@ func _reprendre_en_ligne(d: Dictionary) -> void:
 	if int(d.get("version", 0)) != 1:
 		interface.dire("La partie en ligne est illisible : on garde celle-ci.")
 		return
+	if emplacement != 1:              # la partie en ligne est celle de la partie 1
+		sauver()
+		emplacement = 1
+		_reglages.set_value("jeu", "emplacement", 1)
+		_reglages.save(REGLAGES)
+		interface.emplacement = 1
+		en_ligne.actif = true
 	var absence := Time.get_unix_time_from_system() - float(d.get("date", Time.get_unix_time_from_system()))
 	_changer_sim(Simulation.depuis_dict(d))
 	interface.dire("Partie en ligne reprise.", 4.0)

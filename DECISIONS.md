@@ -50,3 +50,10 @@
   pas du tout. Les anciennes parties gardent leur débit (multiplié par trois).
 - **Copier-coller sans rotation** : plus simple à comprendre ; les machines sont posées avant les filaments, et ce
   qui ne peut pas être posé est sauté (avec la raison).
+- **25/12/2026, lot 5** : validé par le patron humain (« ok pour le lot 5, continue »).
+- **Vitesse = plus de pas par image** : la simulation reste à pas fixe et donne les mêmes résultats à ×1 ou ×3.
+- **Flèche-guide seulement quand elle aide** : vers un gisement libre de la bonne sorte tant qu'aucune machine ne
+  l'exploite, ou vers le phare pour les miroirs ; sinon rien, pour ne pas encombrer.
+- **Partie 1 = `user://partie.json`** (les anciennes parties restent la partie 1) ; parties 2 et 3 à côté. La
+  sauvegarde en ligne ne suit que la partie 1, pour ne jamais remplacer la partie en ligne par une partie d'essai.
+- **« Texte grand » agrandit les panneaux, pas la barre d'outils**, qui doit tenir dans la largeur de l'écran.
