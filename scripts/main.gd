@@ -1,6 +1,6 @@
 ## Le jeu : relie la simulation, le monde 3D, la caméra, la construction et l'interface.
 ## Sauvegarde automatique sur l'appareil, calcul du temps d'absence au retour.
-## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | compte]
+## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | phare | compte]
 extends Node3D
 
 const FICHIER := "user://partie.json"
@@ -29,8 +29,10 @@ func _ready() -> void:
 		_capture = args[1]
 		sim = Simulation.new()
 		demo(sim)
-		if args.size() >= 4 and args[3] == "lot2":
+		if args.size() >= 4 and (args[3] == "lot2" or args[3] == "phare"):
 			demo_lot2(sim)
+		if args.size() >= 4 and args[3] == "phare":
+			demo_phare(sim)
 		sim.avancer(float(args[2]) if args.size() >= 3 else 40.0)
 	else:
 		var lu := _charger()
@@ -89,6 +91,11 @@ func _ready() -> void:
 			sim.stock.fil = 50
 			sim.placer("quai", Vector2i(18, 9), 0)
 			en_ligne.ouvrir_compte()
+		elif args.size() >= 4 and args[3] == "phare":
+			cam.cible = Vector3(19, 0.5, 46)
+			cam.distance = 20.0
+			cam.distance_cible = 20.0
+			interface.basculer_debits()
 		elif args.size() >= 4 and args[3] == "lot2":
 			cam.cible = Vector3(17, 0.5, 28)
 			cam.distance = 22.0
@@ -271,6 +278,29 @@ static func demo_lot2(s: Simulation) -> void:
 	s.placer("moulin", Vector2i(25, 30), 0)
 	for t in s.stock:
 		s.stock[t] = 0
+
+
+## Le Phare englouti ouvert, à l'étape 3, avec une récolte de corail ; la capture tombe à la grande marée basse.
+static func demo_phare(s: Simulation) -> void:
+	s.debloque.append("galerie4")
+	s.ouvrir_galerie(4)
+	s._assurer_phare()
+	s.livres.miroir = 15
+	for t in s.stock:
+		s.stock[t] = 300
+	s.placer("foreuse", Vector2i(27, 43), 2)
+	s.placer("filament", Vector2i(26, 43), 2)
+	s.placer("four", Vector2i(25, 43), 2)
+	for x in [24, 23]:
+		s.placer("filament", Vector2i(x, 43), 2)
+	s.placer("assembleur", Vector2i(22, 43), 3)
+	for y in [42, 41]:
+		s.placer("filament", Vector2i(22, y), 3)
+	for t in s.stock:
+		s.stock[t] = 0
+	while not s.grande(Simulation.numero_maree(s.temps)):
+		s.temps += Simulation.CYCLE
+	s.temps = Simulation.numero_maree(s.temps) * Simulation.CYCLE
 
 
 func _faire_capture() -> void:

@@ -35,6 +35,13 @@ var _aide: PanelContainer
 var _menu: PanelContainer
 var _bouton_qualite: Button
 var bouton_compte: Button
+var _debits: PanelContainer
+var _debits_objets: Label
+var _debits_etats := {}           ## état → [ligne, label, bouton]
+var _historique: Array = []        ## un relevé des livraisons par seconde (61 au plus)
+var _t_releve := 0.0
+var _suivant := {}                 ## état → rang de la dernière machine montrée
+const ETATS_ARRET := ["noye", "energie", "bloque", "attend", "a_sec", "plein"]
 var _confirmer := false
 var _theme: Theme
 
@@ -66,6 +73,7 @@ func _ready() -> void:
 	_messages.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_messages.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	racine.add_child(_messages)
+	_faire_debits(racine)
 	_faire_aide(racine)
 	_faire_menu(racine)
 	construction.outil_change.connect(_outil_change)
@@ -74,6 +82,7 @@ func _ready() -> void:
 
 func changer_sim(s: Simulation) -> void:
 	sim = s
+	_historique.clear()
 
 
 # --- Construction des panneaux --------------------------------------------------------------------
@@ -245,6 +254,93 @@ func _faire_outils(racine: Control) -> void:
 	h.add_child(aide)
 
 
+## Le tableau des débits (touche T) : ce qui arrive par minute, et les machines à l'arrêt, avec un bouton pour y aller.
+func _faire_debits(racine: Control) -> void:
+	_debits = PanelContainer.new()
+	racine.add_child(_debits)
+	_debits.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_debits.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_debits.position = Vector2(_debits.position.x - 14, 262)
+	_debits.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	v.custom_minimum_size = Vector2(260, 0)
+	_debits.add_child(v)
+	v.add_child(_label("DÉBITS (PAR MINUTE)   T", 13, CUIVRE))
+	_debits_objets = _label("", 15)
+	v.add_child(_debits_objets)
+	v.add_child(HSeparator.new())
+	v.add_child(_label("MACHINES À L'ARRÊT", 13, CUIVRE))
+	for e in ETATS_ARRET:
+		var h := HBoxContainer.new()
+		var l := _label("", 14)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		var b := Button.new()
+		b.text = "Voir"
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func(): _montrer_machine(e))
+		h.add_child(b)
+		v.add_child(h)
+		_debits_etats[e] = [h, l, b]
+
+
+func basculer_debits() -> void:
+	_debits.visible = not _debits.visible
+	_t_releve = 1.0              # remplir le tableau tout de suite
+
+
+func _machines_en(e: String) -> Array:
+	var res := []
+	var ids := sim.batiments.keys()
+	ids.sort()
+	for id in ids:
+		var b: Dictionary = sim.batiments[id]
+		if b.etat == e and b.type != "filament" and b.type != "moulin":
+			res.append(b)
+	return res
+
+
+func _montrer_machine(e: String) -> void:
+	var liste := _machines_en(e)
+	if liste.is_empty():
+		return
+	var i := (int(_suivant.get(e, -1)) + 1) % liste.size()
+	_suivant[e] = i
+	var b: Dictionary = liste[i]
+	construction.cam.cible = Vector3(b.c.x + 0.5, construction.cam.cible.y, b.c.y + 0.5)
+
+
+func _mettre_debits(delta: float) -> void:
+	if get_tree().paused:
+		return
+	_t_releve += delta
+	if _t_releve < 1.0 and not _historique.is_empty():
+		return
+	_t_releve = 0.0
+	_historique.append({"t": sim.temps, "livres": sim.livres.duplicate()})
+	while _historique.size() > 61:
+		_historique.pop_front()
+	if not _debits.visible:
+		return
+	var ancien: Dictionary = _historique[0]
+	var duree := maxf(1.0, sim.temps - float(ancien.t))
+	var lignes: Array[String] = []
+	for t in Donnees.OBJETS:
+		if not sim.decouvert(t):
+			continue
+		var n := int(sim.livres.get(t, 0)) - int(ancien.livres.get(t, 0))
+		lignes.append("%s : %d" % [Donnees.OBJETS[t].nom, int(round(n * 60.0 / duree))])
+	_debits_objets.text = "\n".join(lignes) if not lignes.is_empty() else "Rien n'arrive au Cœur pour l'instant."
+	var noms := {"noye": "noyée(s)", "energie": "sans énergie", "bloque": "bloquée(s)", "attend": "en attente de matière",
+		"a_sec": "nasse(s) à sec", "plein": "coffre(s) plein(s)"}
+	for e in ETATS_ARRET:
+		var n := _machines_en(e).size()
+		var ligne: Array = _debits_etats[e]
+		(ligne[0] as Control).visible = n > 0
+		(ligne[1] as Label).text = "%d %s" % [n, noms[e]]
+
+
 func _faire_bulle(racine: Control) -> void:
 	_bulle = PanelContainer.new()
 	_bulle.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -280,6 +376,8 @@ func _faire_aide(racine: Control) -> void:
 		["Clic gauche", "construire (filament : clic et glisser)"],
 		["R (Maj + R)", "tourner le bâtiment"],
 		["X", "démolir (clic ou glisser)"],
+		["C puis V", "copier une zone (glisser), puis la coller (clic)"],
+		["T", "tableau des débits et des machines à l'arrêt"],
 		["Ctrl + Z", "annuler"],
 		["Clic droit ou Échap", "reposer l'outil"],
 		["Échap", "menu"],
@@ -418,6 +516,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _aide.visible:
 			_aide.visible = false
 			get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_T \
+			and not (event as InputEventKey).ctrl_pressed and not menu_ouvert():
+		basculer_debits()
+		get_viewport().set_input_as_handled()
 
 
 func montrer_aide(oui: bool) -> void:
@@ -486,11 +588,12 @@ func _outil_change(o: String) -> void:
 
 # --- Chaque image ---------------------------------------------------------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if sim == null:
 		return
+	_mettre_debits(delta)
 	for t in _stock:
-		(_stock[t] as Label).text = str(int(sim.stock.get(t, 0)))
+		(_stock[t] as Label).text = str(int(sim.livres.get(t, 0) if t == "miroir" else sim.stock.get(t, 0)))
 		(_lignes_stock[t] as Control).visible = sim.decouvert(t)
 	_energie_barre.max_value = sim.energie_max
 	_energie_barre.value = sim.energie
@@ -500,7 +603,7 @@ func _process(_delta: float) -> void:
 	if sim.objectif < Donnees.OBJECTIFS.size():
 		_objectif_texte.text = "%s\n%d / %d" % [Donnees.OBJECTIFS[sim.objectif].texte, av.x, av.y]
 	else:
-		_objectif_texte.text = "Tous les objectifs sont atteints. Profite de ta grotte, et envoie des colis à tes amis !"
+		_objectif_texte.text = "Le phare brille : %d miroirs. Chaque miroir de plus fait grandir sa lumière !" % int(sim.livres.get("miroir", 0))
 	_objectif_barre.max_value = av.y
 	_objectif_barre.value = av.x
 	for t in Donnees.OUTILS:
@@ -531,6 +634,10 @@ func _mettre_maree() -> void:
 	var reste := int(ceil(float(m.reste)))
 	var temps := "%d:%02d" % [reste / 60, reste % 60]
 	match m.phase:
+		"basse" when m.grande:
+			_maree_titre.text = "Grande marée basse"
+			_maree_titre.modulate = Color(1.0, 0.75, 0.85)
+			_maree_texte.text = "Le fond du phare est à sec :\nle corail-lumière se récolte. Encore %s" % temps
 		"basse":
 			_maree_titre.text = "Marée basse"
 			var avant := int(ceil(sim.avant_noyade()))
@@ -551,8 +658,12 @@ func _mettre_maree() -> void:
 			_maree_titre.text = "La mer descend"
 			_maree_titre.modulate = Color(0.7, 0.9, 1.0)
 			_maree_texte.text = "Les moulins tournent à fond.\nMarée basse dans %s" % temps
+	var ag := sim.avant_grande()
+	if ag > 0.0:
+		var g := int(ceil(ag))
+		_maree_texte.text += "\nGrande marée dans %d:%02d" % [g / 60, g % 60]
 	_maree_barre.max_value = 1.0
-	_maree_barre.value = inverse_lerp(Simulation.EAU_BASSE, Simulation.EAU_HAUTE, sim.eau)
+	_maree_barre.value = clampf(inverse_lerp(Simulation.EAU_BASSE, Simulation.EAU_HAUTE, sim.eau), 0.0, 1.0)
 
 
 func _placer_bulle() -> void:

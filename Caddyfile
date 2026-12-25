@@ -10,7 +10,7 @@
 	header @frais Cache-Control "no-cache"
 	@wasm path *.wasm
 	header @wasm Content-Type "application/wasm"
-	@exe path *.exe
+	@exe path *.exe *.x86_64
 	header @exe Content-Disposition "attachment"
 	file_server
 }

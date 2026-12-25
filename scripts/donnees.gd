@@ -14,13 +14,16 @@ const OBJETS := {
 	"circuit": {"nom": "Circuits", "couleur": Color(0.45, 0.95, 0.55)},
 	"lentille": {"nom": "Lentilles", "couleur": Color(0.6, 0.85, 1.0)},
 	"lanterne": {"nom": "Lanternes de marée", "couleur": Color(1.0, 0.95, 0.6)},
+	"corail": {"nom": "Corail-lumière", "couleur": Color(1.0, 0.45, 0.6)},
+	"verre": {"nom": "Verre de mer", "couleur": Color(0.55, 1.0, 0.85)},
+	"miroir": {"nom": "Miroirs au phare", "couleur": Color(0.95, 0.97, 1.0)},
 }
 
 ## Les objets montrés dès le début dans le stock (les autres apparaissent quand on les découvre).
 const OBJETS_DEPART := ["cuivre", "lingot"]
 
-## Ce que donne chaque sorte de gisement (1 cuivre, 2 fer, 3 nacre).
-const GISEMENTS := {1: "cuivre", 2: "fer", 3: "nacre"}
+## Ce que donne chaque sorte de gisement (1 cuivre, 2 fer, 3 nacre, 4 corail-lumière).
+const GISEMENTS := {1: "cuivre", 2: "fer", 3: "nacre", 4: "corail"}
 
 ## cout : payé en objets du Cœur quand la réserve de ce bâtiment est vide.
 ## energie : énergie consommée par seconde quand la machine travaille.
@@ -32,12 +35,12 @@ const BATIMENTS := {
 	},
 	"foreuse": {
 		"nom": "Foreuse", "court": "Foreuse", "touche": 2, "cout": {"lingot": 5}, "energie": 0.5,
-		"aide": "Se pose sur un gisement de cuivre ou de fer. Deux fois plus rapide sur les gisements bas, qui sont noyés à marée haute.",
+		"aide": "Se pose sur un gisement de cuivre, de fer ou de corail-lumière. Deux fois plus rapide sur les gisements bas, qui sont noyés à marée haute.",
 	},
 	"four": {
 		"nom": "Four-champignon", "court": "Four", "touche": 3, "cout": {"lingot": 8}, "energie": 1.0,
-		"recettes": ["lingot", "plaque"],
-		"aide": "Fond le cuivre brut en lingots et le fer brut en plaques. S'arrête s'il est noyé.",
+		"recettes": ["lingot", "plaque", "verre"],
+		"aide": "Fond le cuivre brut en lingots, le fer brut en plaques et le corail en verre de mer. S'arrête s'il est noyé.",
 	},
 	"bobineuse": {
 		"nom": "Bobineuse", "court": "Bobineuse", "touche": 4, "cout": {"lingot": 12}, "energie": 1.5,
@@ -57,8 +60,8 @@ const BATIMENTS := {
 	},
 	"assembleur": {
 		"nom": "Assembleur", "court": "Assembleur", "touche": 8, "cout": {"lingot": 10, "plaque": 10}, "energie": 2.0,
-		"recettes": ["lanterne", "circuit", "lentille"], "verrou": "assembleur",
-		"aide": "Assemble deux sortes d'objets : circuits (plaque + fils), lentilles (nacre + lingot), lanternes (circuits + lentille).",
+		"recettes": ["miroir", "lanterne", "circuit", "lentille"], "verrou": "assembleur",
+		"aide": "Assemble deux sortes d'objets : circuits (plaque + fils), lentilles (nacre + lingot), lanternes (circuits + lentille), miroirs (verres + lanterne).",
 	},
 	"nasse": {
 		"nom": "Nasse à nacre", "court": "Nasse", "touche": 9, "cout": {"plaque": 6, "fil": 6}, "energie": 0.5,
@@ -68,6 +71,10 @@ const BATIMENTS := {
 	"quai": {
 		"nom": "Quai des colis", "court": "Quai", "touche": 0, "cout": {"lingot": 20, "fil": 10}, "verrou": "quai",
 		"aide": "Tout ce qui arrive ici part chez l'ami choisi (clic sur le quai). Il faut être connecté au compte du studio.",
+	},
+	"phare": {
+		"nom": "Phare englouti", "court": "Phare", "cout": {},
+		"aide": "Il ne prend que les miroirs. Chaque étape rallume un peu plus sa lumière.",
 	},
 	"coeur": {
 		"nom": "Cœur de la grotte", "court": "Cœur", "cout": {},
@@ -85,6 +92,8 @@ const RECETTES := {
 	"circuit": {"entree": {"plaque": 1, "fil": 3}, "sortie": {"circuit": 1}, "duree": 5.0},
 	"lentille": {"entree": {"nacre": 2, "lingot": 1}, "sortie": {"lentille": 1}, "duree": 4.0},
 	"lanterne": {"entree": {"circuit": 2, "lentille": 1}, "sortie": {"lanterne": 1}, "duree": 8.0},
+	"verre": {"entree": {"corail": 1}, "sortie": {"verre": 1}, "duree": 3.0},
+	"miroir": {"entree": {"verre": 2, "lanterne": 1}, "sortie": {"miroir": 1}, "duree": 10.0},
 }
 
 ## Bâtiments offerts au départ (en réserve). Démolir un bâtiment le remet en réserve.
@@ -108,13 +117,31 @@ const OBJECTIFS := [
 	{"texte": "Pose une nasse sur un banc de nacre (elle ne travaille qu'à marée haute)", "poser": "nasse", "nombre": 1},
 	{"texte": "Assemble des lentilles (2 nacres + 1 lingot) et livres-en 15", "livrer": "lentille", "nombre": 15},
 	{"texte": "Assemble des lanternes de marée (2 circuits + 1 lentille) et livres-en 10", "livrer": "lanterne", "nombre": 10,
-		"bravo": "Bravo ! Les lanternes de marée illuminent la grotte. La suite arrive avec le prochain lot."},
+		"debloque": "galerie4",
+		"bravo": "Les lanternes éclairent un passage sous la lagune : le Phare englouti est ouvert ! Désormais, une marée sur trois est une grande marée."},
+	{"texte": "Aux grandes marées, le fond du phare découvre : pose une foreuse sur le corail-lumière et livres-en 10",
+		"livrer": "corail", "nombre": 10},
+	{"texte": "Fonds le corail dans un four et livre 10 verres de mer", "livrer": "verre", "nombre": 10},
+	{"texte": "Assemble des miroirs (2 verres + 1 lanterne) et apporte-les au phare : 3 miroirs (étape 1 sur 5)",
+		"livrer": "miroir", "nombre": 3, "bravo": "Une lueur au sommet du phare : étape 1 sur 5 !"},
+	{"texte": "Rallume le phare : 8 miroirs (étape 2 sur 5)", "livrer": "miroir", "nombre": 8,
+		"bravo": "Le phare tourne de nouveau : étape 2 sur 5 !"},
+	{"texte": "Rallume le phare : 15 miroirs (étape 3 sur 5)", "livrer": "miroir", "nombre": 15,
+		"bravo": "Le faisceau traverse la lagune : étape 3 sur 5 !"},
+	{"texte": "Rallume le phare : 25 miroirs (étape 4 sur 5)", "livrer": "miroir", "nombre": 25,
+		"bravo": "La grotte s'illumine : étape 4 sur 5 !"},
+	{"texte": "Rallume le phare : 40 miroirs (dernière étape)", "livrer": "miroir", "nombre": 40,
+		"bravo": "Le Phare englouti brille de nouveau sur toute la grotte. Bravo ! Chaque miroir de plus fait grandir sa lumière."},
 ]
+
+## Les étapes du phare : miroirs livrés pour chacune.
+const PHARE_ETAPES := [3, 8, 15, 25, 40]
 
 ## La grotte. # roche, ~ mer profonde, 0 case basse (noyée à marée haute), 1 et 2 cases hautes,
 ## c / C gisement de cuivre bas / haut, f / F gisement de fer bas / haut, n banc de nacre (toujours bas),
-## H Cœur (2 × 2, les autres cases en « . »).
-## ZONES : les cases marquées 2 ou 3 restent de la roche tant que la galerie 2 ou 3 n'est pas ouverte.
+## p fond du phare (case basse qui ne découvre qu'aux grandes marées), k corail-lumière (sur un fond du phare),
+## H Cœur (2 × 2, les autres cases en « . »), L Phare englouti (2 × 2, quatre « L », case haute).
+## ZONES : les cases marquées 2, 3 ou 4 restent de la roche tant que la galerie n'est pas ouverte.
 const CARTE := [
 	"##################################",
 	"##########11111111111#####~~~~~###",
@@ -155,6 +182,23 @@ const CARTE := [
 	"#####11F111111#####00000000000####",
 	"#######11111########00000000~~~~~#",
 	"#####################0000000~~~~~#",
+	"###################00000000000~~~#",
+	"#################0000000000000~~~#",
+	"###############000001100000000~~##",
+	"#############0000011110000ppp0~~##",
+	"###########000000111110000pkpp~~##",
+	"##########00ppp00011100000pppp~~##",
+	"#########00pkpp0000000000000000~##",
+	"#########0pppp0000111110000ppp0~##",
+	"########00pp00001111LL1100pkpp0~##",
+	"########000000001112LL21100pp00~##",
+	"########000ppp001112221100000~~~##",
+	"#########0pkkp000111111000ppp~~###",
+	"#########0pppp0000000000ppkp0~####",
+	"##########0000000ppp0000pppp~~####",
+	"############00000pkp00000000~#####",
+	"##############000ppp000000~~######",
+	"##################~~~~~~~~~#######",
 	"##################################",
 ]
 const ZONES := [
@@ -197,5 +241,22 @@ const ZONES := [
 	".....222222222.....33333333333....",
 	".......22222........3333333333333.",
 	".....................333333333333.",
+	"...................44444444444444.",
+	".................4444444444444444.",
+	"...............44444444444444444..",
+	".............4444444444444444444..",
+	"...........444444444444444444444..",
+	"..........4444444444444444444444..",
+	".........44444444444444444444444..",
+	".........44444444444444444444444..",
+	"........444444444444444444444444..",
+	"........444444444444444444444444..",
+	"........444444444444444444444444..",
+	".........4444444444444444444444...",
+	".........444444444444444444444....",
+	"..........44444444444444444444....",
+	"............44444444444444444.....",
+	"..............44444444444444......",
+	"..................444444444.......",
 	"..................................",
 ]

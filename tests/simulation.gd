@@ -27,6 +27,7 @@ func _init() -> void:
 	repartiteur()
 	ancienne_partie()
 	quai()
+	phare()
 	print("Résultat : %s" % ("tout est bon" if echecs == 0 else "%d échec(s)" % echecs))
 	quit(1 if echecs > 0 else 0)
 
@@ -121,7 +122,7 @@ func moulin() -> void:
 func sauvegarde_et_absence() -> void:
 	var s := Simulation.new()
 	construire_chaine(s)
-	s.avancer(Simulation.CYCLE + 1.0)
+	s.avancer(Simulation.FENETRE + 1.0)
 	var texte := JSON.stringify(s.vers_dict())
 	var s2 := Simulation.depuis_dict(JSON.parse_string(texte))
 	dit(s2.compter("filament") == 4 and s2.compter("coeur") == 1, "sauvegarde relue")
@@ -132,7 +133,7 @@ func sauvegarde_et_absence() -> void:
 	dit(int(s2.livres.lingot) == int(s.livres.lingot), "la partie relue continue pareil")
 	var avant := int(s2.stock.lingot)
 	var gains := s2.appliquer_absence(3600.0)
-	var attendu := int(s2.debit.get("lingot", 0)) * 24
+	var attendu := int(s2.debit.get("lingot", 0)) * 8      # 3600 s = 8 fenêtres de trois marées
 	dit(int(gains.get("lingot", 0)) == attendu and attendu > 500, "1 h d'absence : +%d lingots" % attendu)
 	dit(int(s2.stock.lingot) == avant + attendu, "gains ajoutés au stock")
 	dit(s2.appliquer_absence(10.0 * 24 * 3600).get("lingot", 0) == attendu * 8, "absence plafonnée à 8 h")
@@ -299,3 +300,82 @@ func quai() -> void:
 	dit(int(s.stock.get("fil", 0)) == st + 200 and int(s.reserve.get("quai", 0)) == 1, "quai : démoli, son contenu va au Cœur")
 	s.rendre_colis(id, {"fil": 5})
 	dit(int(s.stock.get("fil", 0)) == st + 205, "quai : un colis refusé d'un quai démoli va au Cœur")
+
+
+func phare() -> void:
+	var s := Simulation.new()
+	dit(s.haut == 57 and s.h(Vector2i(20, 47)) == Simulation.ROCHE, "phare : galerie fermée au début")
+	dit(not s.grandes_marees and s.avant_grande() < 0.0, "phare : pas de grande marée avant la galerie")
+	var eaux := []
+	for n in 3:
+		eaux.append(s.niveau_eau(n * Simulation.CYCLE + 10.0))
+	dit(eaux.min() == Simulation.EAU_BASSE, "phare : toutes les marées basses pareilles au début")
+	# Les lanternes livrées : la galerie s'ouvre, le phare apparaît.
+	ouvrir_tout(s)
+	s.objectif = 10
+	s.livres.lanterne = 10
+	s.avancer(0.1)
+	dit(s.galerie_ouverte(4) and s.compter("phare") == 1, "phare : 10 lanternes ouvrent la galerie et le phare")
+	dit(s.a(Vector2i(21, 48)).get("type", "") == "phare", "phare : il occupe 2 × 2 cases")
+	dit(not s.retirer(s.a(Vector2i(20, 47)).id), "phare : il ne se démolit pas")
+	# Une marée sur trois est grande.
+	var n0 := Simulation.numero_maree(s.temps)
+	var grandes := 0
+	for k in 3:
+		if s.grande(n0 + k):
+			grandes += 1
+	dit(grandes == 1, "phare : une marée sur trois est grande")
+	var ng := n0
+	while not s.grande(ng):
+		ng += 1
+	dit(is_equal_approx(s.niveau_eau(ng * Simulation.CYCLE + 20.0), Simulation.EAU_GRANDE), "phare : la grande marée descend plus bas")
+	dit(is_equal_approx(s.niveau_eau((ng + 1) * Simulation.CYCLE + 20.0), Simulation.EAU_BASSE), "phare : la suivante est normale")
+	var avant_fin := s.niveau_eau(ng * Simulation.CYCLE - 0.01)
+	dit(absf(avant_fin - Simulation.EAU_GRANDE) < 0.02, "phare : la mer descend sans saut vers la grande marée")
+	# Corail : la foreuse ne travaille qu'à la grande marée basse.
+	var k := Vector2i(27, 43)
+	dit(s.sorte_gisement(k) == 4 and s.est_profond(k), "phare : corail sur un fond du phare")
+	dit(s.peut_placer("foreuse", k) == "", "phare : la foreuse se pose sur le corail")
+	s.placer("foreuse", k, 2)
+	s.placer("coffre", Vector2i(26, 43), 2)
+	var t_normale := n0 * Simulation.CYCLE + 10.0
+	if s.grande(n0):
+		t_normale += Simulation.CYCLE
+	s.temps = t_normale
+	s.avancer(30.0)
+	dit(s.a(Vector2i(26, 43)).sortie.is_empty() and s.a(k).etat == "noye", "phare : marée basse normale, le corail reste sous l'eau")
+	s.temps = ng * Simulation.CYCLE + 1.0
+	s.energie = 200.0
+	s.avancer(30.0)
+	var recolte: int = s.a(Vector2i(26, 43)).sortie.size()
+	dit(recolte >= 10 and s.a(Vector2i(26, 43)).sortie[0] == "corail", "phare : grande marée basse, le corail se récolte (%d)" % recolte)
+	dit(s.avant_grande() == 0.0, "phare : on est dans la grande marée")
+	# Verre au four, miroir à l'assembleur, livré au phare (pas au Cœur).
+	var f := Simulation.new()
+	ouvrir_tout(f)
+	var four := f._ajouter("four", Vector2i(15, 12), 0)
+	f.batiments[four].entree = {"corail": 2}
+	f.avancer(4.0)
+	dit(f.batiments[four].sortie.has("verre"), "phare : le four fond le corail en verre")
+	var asm := f._ajouter("assembleur", Vector2i(15, 14), 0)
+	f.batiments[asm].entree = {"verre": 2, "lanterne": 1, "circuit": 4, "lentille": 2}
+	f.avancer(1.0)
+	dit(f.batiments[asm].recette == "miroir", "phare : l'assembleur préfère les miroirs")
+	var coeur := f.a(Vector2i(17, 5))
+	dit(not f.accepte(coeur, "miroir", Vector2i(17, 4)) and f.accepte(coeur, "verre", Vector2i(17, 4)), "phare : le Cœur refuse les miroirs")
+	var ph := s.a(Vector2i(20, 47))
+	dit(s.accepte(ph, "miroir", Vector2i(19, 47)) and not s.accepte(ph, "lingot", Vector2i(19, 47)), "phare : le phare ne prend que les miroirs")
+	var stock_miroirs := int(s.stock.get("miroir", 0))
+	for i in 8:
+		s._livrer(ph, "miroir", Vector2i(19, 47))
+	dit(s.etape_phare() == 2 and int(s.stock.get("miroir", 0)) == stock_miroirs, "phare : 8 miroirs = étape 2, rien au stock")
+	# Sauvegarde : le phare et les grandes marées reviennent, sans doublon.
+	var s2 := Simulation.depuis_dict(JSON.parse_string(JSON.stringify(s.vers_dict())))
+	dit(s2.compter("phare") == 1 and s2.grandes_marees and s2.etape_phare() == 2, "phare : sauvegarde relue")
+	# Partie du lot 3 terminée (11 objectifs) : la galerie s'ouvre au chargement, et on l'annonce.
+	var d := {"version": 1, "objectif": 11, "debloque": ["bobineuse", "galerie2", "repartiteur", "quai", "assembleur", "galerie3", "nasse"],
+		"stock": {}, "livres": {"lanterne": 10}, "reserve": {}, "batiments": [], "debit": {"lingot": 30}}
+	var s3 := Simulation.depuis_dict(d)
+	dit(s3.galerie_ouverte(4) and s3.compter("phare") == 1 and s3.objectif == 11, "phare : une partie finie du lot 3 ouvre le phare")
+	dit(s3.evenements.size() == 1 and String(s3.evenements[0]).contains("Phare"), "phare : et l'annonce")
+	dit(int(s3.debit.lingot) == 90, "phare : ancien débit (une marée) compté pour trois")

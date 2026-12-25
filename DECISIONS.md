@@ -39,3 +39,14 @@
 - **Pas de sauvegarde en ligne tant que le joueur n'a pas choisi** quelle partie garder, quand celle trouvée en
   ligne n'est pas la dernière qu'il a lui-même envoyée (`user://en_ligne.cfg`) : on n'écrase jamais une partie
   d'un autre appareil sans demander.
+- **25/12/2026, lot 4** : validé par le patron humain (« c'est fusionné, continue »).
+- **Grandes marées seulement après l'ouverture du phare** : le rythme connu des joueurs ne change pas avant ; le
+  panneau de la marée annonce la prochaine grande marée.
+- **Fond du phare = case basse plus profonde** (seuil de noyade à -0,45 au lieu de 0,02) : les règles restent
+  celles des cases basses, la foreuse sert aussi pour le corail (pas de nouvelle machine à apprendre).
+- **Le phare ne prend que les miroirs, et le Cœur les refuse** : impossible de se tromper de destination sans le
+  voir (la chaîne se bloque et la bulle explique pourquoi).
+- **Débit pour l'absence sur trois marées** (dont une grande) au lieu d'une : sinon le corail compterait trop ou
+  pas du tout. Les anciennes parties gardent leur débit (multiplié par trois).
+- **Copier-coller sans rotation** : plus simple à comprendre ; les machines sont posées avant les filaments, et ce
+  qui ne peut pas être posé est sauté (avec la raison).
