@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 0.5.0 (lot 5)
+
+- **Mini-carte** à droite : galeries, eau, bâtiments, machines à l'arrêt en rouge ; un clic y emmène la caméra.
+- **Vitesse du jeu** ×1, ×2, ×3 (touche F ou bouton de la barre).
+- **Flèche-guide** lumineuse vers l'endroit utile pour l'objectif (gisement libre, phare) ; on peut la couper dans le menu.
+- **Trois parties** (menu, Échap) : on passe de l'une à l'autre sans rien perdre. La sauvegarde en ligne suit la partie 1.
+- **Taille du texte** réglable (normale ou grande) pour les panneaux.
+
 ## 0.4.0 (lot 4)
 
 - **Le Phare englouti**, quatrième galerie, ouverte par les 10 lanternes : une vraie fin en 5 étapes. On rallume le

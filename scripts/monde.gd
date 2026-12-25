@@ -24,6 +24,10 @@ var _objets := {}          ## type d'objet → MultiMeshInstance3D
 var _spores: CPUParticles3D
 var _env: Environment
 var _soleil: DirectionalLight3D
+var guide_actif := true    ## la flèche lumineuse vers l'objectif (réglable dans le menu)
+var _guide: Node3D
+var _guide_case := Vector2i(-1, -1)
+var _t_guide := 1.0
 
 static var _mats := {}
 
@@ -451,6 +455,10 @@ static func mat(nom: String) -> Material:
 		"miroir":
 			m.albedo_color = Color("f2f6ff"); m.metallic = 1.0; m.roughness = 0.05; m.emission_enabled = true
 			m.emission = Color("dfe8ff"); m.emission_energy_multiplier = 0.8
+		"guide":
+			m.albedo_color = Color(0.4, 1.0, 0.85, 0.85); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.emission_enabled = true; m.emission = Color("4dffd8"); m.emission_energy_multiplier = 2.5
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		"faisceau":
 			m.albedo_color = Color(1.0, 0.95, 0.7, 0.18); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -813,6 +821,33 @@ func _process(delta: float) -> void:
 	_mat_terrain.set_shader_parameter("eau", sim.eau)
 	_animer(delta)
 	_dessiner_objets()
+	_mettre_guide(delta)
+
+
+## La flèche-guide : une pointe lumineuse qui flotte au-dessus de l'endroit utile pour l'objectif en cours.
+func _mettre_guide(delta: float) -> void:
+	if _guide == null:
+		_guide = Node3D.new()
+		var pointe := _cylindre(0.22, 0.0, 0.5, "guide", Vector3(0, 0.25, 0), 6)
+		_guide.add_child(pointe)
+		_guide.add_child(_cylindre(0.08, 0.08, 0.45, "guide", Vector3(0, 0.72, 0), 6))
+		var anneau := _cylindre(0.45, 0.45, 0.02, "guide", Vector3(0, -0.85, 0), 16)
+		anneau.name = "anneau"
+		_guide.add_child(anneau)
+		_guide.visible = false
+		add_child(_guide)
+	_t_guide += delta
+	if _t_guide >= 1.0:
+		_t_guide = 0.0
+		_guide_case = sim.cible_guide() if guide_actif else Vector2i(-1, -1)
+	_guide.visible = _guide_case.x >= 0
+	if _guide.visible:
+		var t := Time.get_ticks_msec() / 1000.0
+		var haut_g := 2.2 if _guide_case == sim.phare_case else 0.0
+		var p := centre(_guide_case) if _guide_case != sim.phare_case else Vector3(_guide_case.x + 1.0, y_case(_guide_case), _guide_case.y + 1.0)
+		_guide.position = p + Vector3(0, 1.0 + haut_g + sin(t * 3.0) * 0.12, 0)
+		_guide.rotation.y += delta * 1.5
+		(_guide.get_node("anneau") as Node3D).position.y = -0.85 - haut_g - sin(t * 3.0) * 0.12
 
 
 func _synchroniser() -> void:
