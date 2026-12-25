@@ -9,6 +9,7 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 
 - **Jouer (navigateur)** : <https://serveur.tail43c9a7.ts.net/grotte-aux-marees/>
 - **Windows** : `GrotteAuxMarees.exe`, à la même adresse
+- **Linux** : `GrotteAuxMarees.x86_64`, à la même adresse (le rendre exécutable : `chmod +x GrotteAuxMarees.x86_64`)
 - Fait pour **PC** (souris et clavier). La partie est gardée sur l'appareil.
 
 ## Commandes
@@ -56,8 +57,8 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 sh outils/godot.sh godot --headless --import                 # une fois
 sh outils/godot.sh godot --headless -s tests/simulation.gd   # les règles
 sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier
-sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2] [x,z,distance]
-sh outils/exporter.sh                                         # build/web : version web + .exe Windows
+sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2 | phare | compte] [x,z,distance]
+sh outils/exporter.sh                                         # build/web : version web, .exe Windows, Linux
 ```
 
 Essais de la partie en ligne, sur un **PocketBase d'essai** (jamais celui du serveur) : un `pb_data` vide, avec

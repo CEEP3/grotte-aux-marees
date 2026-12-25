@@ -122,6 +122,33 @@ func _essais() -> void:
 	await touche(KEY_ESCAPE)
 	dit(not paused, "Échap : on reprend")
 
+	# Copier (C, glisser) la foreuse et le four, puis coller (clic) plus loin.
+	sim.stock.lingot = 100
+	await touche(KEY_C)
+	dit(jeu.construction.outil == "copier", "C : copier")
+	await bouger(Vector2i(13, 8))
+	await bouton(true, Vector2i(13, 8))
+	await bouger(Vector2i(15, 8))
+	await bouton(false, Vector2i(15, 8))
+	dit(jeu.construction.presse_papier.size() == 2 and jeu.construction.outil == "coller", "zone copiée : 2 bâtiments, outil coller")
+	dit(jeu.construction.info_survol().begins_with("Coller 2"), "la bulle donne le coût du collage")
+	await clic(Vector2i(13, 2))
+	dit(sim.a(Vector2i(13, 2)).get("type", "") == "foreuse" or sim.a(Vector2i(15, 2)).get("type", "") == "four",
+		"collé : le four arrive (la foreuse a besoin d'un gisement)")
+	dit(sim.a(Vector2i(15, 2)).get("type", "") == "four" and sim.compter("four") == 2, "le four collé est bien là")
+	await touche(KEY_Z, true)
+	dit(sim.compter("four") == 1, "Ctrl+Z annule le collage")
+	await touche(KEY_ESCAPE)
+	dit(jeu.construction.outil == "", "Échap : on arrête de coller")
+
+	# Le tableau des débits.
+	await touche(KEY_T)
+	dit(jeu.interface._debits.visible, "T : tableau des débits")
+	await dors(5)
+	dit(jeu.interface._debits_objets.text.contains("Lingots"), "le tableau liste les lingots")
+	await touche(KEY_T)
+	dit(not jeu.interface._debits.visible, "T encore : il se referme")
+
 	jeu.sauver()
 	var lu: Array = jeu._charger()
 	var s2: Simulation = lu[0]

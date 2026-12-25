@@ -1,5 +1,17 @@
 # Journal des changements
 
+## 0.4.0 (lot 4)
+
+- **Le Phare englouti**, quatrième galerie, ouverte par les 10 lanternes : une vraie fin en 5 étapes. On rallume le
+  phare en lui livrant des miroirs ; sa lumière et son faisceau grandissent à chaque étape.
+- **Grandes marées** (une sur trois, une fois le phare ouvert) : la mer descend plus bas et découvre le fond du phare.
+- **Corail-lumière** (foreuse, seulement aux grandes marées), **verre de mer** (four) et **miroirs** (assembleur :
+  2 verres + 1 lanterne). Le Cœur ne prend pas les miroirs : ils vont au phare.
+- **Tableau des débits** (touche T) : ce qui arrive par minute, les machines à l'arrêt et un bouton pour y aller.
+- **Copier-coller** : C puis glisser sur une zone, puis clic pour la poser ailleurs (le coût s'affiche, Ctrl+Z annule).
+- **Version Linux** à télécharger : `GrotteAuxMarees.x86_64`.
+- Les parties finies du lot 3 voient le phare s'ouvrir dès le chargement.
+
 ## 0.3.0 (lot 3)
 
 - **Compte joueur du studio** (le même que Ricochet ou Bloomfall) dans le menu : se connecter, créer un compte.

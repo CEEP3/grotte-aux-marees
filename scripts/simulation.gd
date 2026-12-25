@@ -11,6 +11,10 @@ const T_HAUTE := 55.0             ## marée haute : 75 → 130 s, puis la mer de
 const EAU_BASSE := -0.35
 const EAU_HAUTE := 0.4
 const SEUIL_NOYE := 0.02          ## une case basse est noyée quand l'eau dépasse ce niveau
+const EAU_GRANDE := -0.62         ## l'eau à une grande marée basse (une marée sur trois, galerie 4 ouverte)
+const SEUIL_PROFOND := -0.45      ## un fond du phare est noyé quand l'eau dépasse ce niveau
+const GRANDE_TOUS := 3            ## une marée sur trois est grande
+const FENETRE := CYCLE * GRANDE_TOUS  ## le débit retenu pour l'absence couvre trois marées (dont une grande)
 const NIVEAU := 0.5               ## hauteur d'un étage de la grotte
 const VITESSE := 1.5              ## cases par seconde sur un filament
 const ESPACE := 0.34              ## écart minimal entre deux objets sur un filament
@@ -37,7 +41,10 @@ var haut := 0
 var hauteur := PackedInt32Array()      ## hauteur actuelle (ROCHE pour une galerie fermée)
 var hauteur_vraie := PackedInt32Array()
 var zone := PackedByteArray()          ## 0 grotte de départ, 2 ou 3 : galerie à ouvrir
-var gisement := PackedByteArray()      ## 0 rien, 1 cuivre, 2 fer, 3 nacre
+var gisement := PackedByteArray()      ## 0 rien, 1 cuivre, 2 fer, 3 nacre, 4 corail-lumière
+var profond := PackedByteArray()       ## 1 : fond du phare (ne découvre qu'aux grandes marées)
+var phare_case := Vector2i(-1, -1)
+var grandes_marees := false            ## vrai quand le Phare englouti est ouvert
 var batiments := {}        ## id → Dictionary
 var cases := {}            ## Vector2i → id
 var prochain_id := 1
@@ -51,7 +58,7 @@ var production := 0.0
 var consommation := 0.0
 var temps := 0.0
 var objectif := 0
-var debit := {}            ## livraisons du dernier cycle de marée complet (pour le calcul hors ligne)
+var debit := {}            ## livraisons des trois dernières marées complètes (pour le calcul hors ligne)
 var version := 0           ## augmente à chaque changement de bâtiments (l'affichage se reconstruit)
 var version_carte := 0     ## augmente quand une galerie s'ouvre
 var evenements: Array[String] = []
@@ -63,6 +70,7 @@ var _machines: Array = []
 var _filaments: Array = []
 var _moulins: Array = []
 var _tic := 0
+var _chargement := false
 
 
 func _init(avec_coeur := true) -> void:
@@ -82,6 +90,7 @@ func charger_carte(lignes: Array, zones: Array, avec_coeur := true) -> void:
 	hauteur_vraie.resize(larg * haut)
 	zone.resize(larg * haut)
 	gisement.resize(larg * haut)
+	profond.resize(larg * haut)
 	var coeur := Vector2i(-1, -1)
 	for y in haut:
 		var ligne := String(lignes[y])
@@ -90,21 +99,25 @@ func charger_carte(lignes: Array, zones: Array, avec_coeur := true) -> void:
 			var ch := ligne[x]
 			var i := y * larg + x
 			gisement[i] = 0
+			profond[i] = 1 if ch == "p" or ch == "k" else 0
 			match ch:
 				"#": hauteur_vraie[i] = ROCHE
 				"~": hauteur_vraie[i] = MER
-				"0", "c", "f", "n": hauteur_vraie[i] = 0
-				"2": hauteur_vraie[i] = 2
+				"0", "c", "f", "n", "p", "k": hauteur_vraie[i] = 0
+				"2", "L": hauteur_vraie[i] = 2
 				_: hauteur_vraie[i] = 1
 			match ch:
 				"c", "C": gisement[i] = 1
 				"f", "F": gisement[i] = 2
 				"n": gisement[i] = 3
+				"k": gisement[i] = 4
 			var zc := lz[x] if x < lz.length() else "."
 			zone[i] = int(zc) if zc.is_valid_int() else 0
 			hauteur[i] = hauteur_vraie[i] if zone[i] == 0 else ROCHE
 			if ch == "H":
 				coeur = Vector2i(x, y)
+			if ch == "L" and phare_case.x < 0:
+				phare_case = Vector2i(x, y)
 	if avec_coeur and coeur.x >= 0:
 		_ajouter("coeur", coeur, 1)
 
@@ -113,7 +126,28 @@ func ouvrir_galerie(n: int) -> void:
 	for i in zone.size():
 		if zone[i] == n:
 			hauteur[i] = hauteur_vraie[i]
+	if n == 4:
+		grandes_marees = true
 	version_carte += 1
+
+
+## Le Phare englouti : un bâtiment fixe, comme le Cœur, qui apparaît avec sa galerie.
+func _assurer_phare() -> void:
+	if galerie_ouverte(4) and phare_case.x >= 0 and compter("phare") == 0:
+		_ajouter("phare", phare_case, 1)
+
+
+func est_profond(c: Vector2i) -> bool:
+	return dans(c) and profond[c.y * larg + c.x] == 1
+
+
+## L'étape du phare (0 à 5), selon les miroirs livrés.
+func etape_phare() -> int:
+	var n := 0
+	for seuil in Donnees.PHARE_ETAPES:
+		if int(livres.get("miroir", 0)) >= int(seuil):
+			n += 1
+	return n
 
 
 func galerie_ouverte(n: int) -> bool:
@@ -138,18 +172,48 @@ func a_gisement(c: Vector2i) -> bool:
 
 # --- La marée -------------------------------------------------------------------------------------
 
+## Le numéro de la marée à l'instant t (0, 1, 2…).
+static func numero_maree(t: float) -> int:
+	return int(floor(t / CYCLE))
+
+
+## Est-ce que la marée n est une grande marée (sa marée basse descend plus bas) ?
+func grande(n: int) -> bool:
+	return grandes_marees and posmod(n, GRANDE_TOUS) == GRANDE_TOUS - 1
+
+
+func eau_basse(n: int) -> float:
+	return EAU_GRANDE if grande(n) else EAU_BASSE
+
+
 func niveau_eau(t := temps) -> float:
-	var m := fmod(t, CYCLE)
+	var n := numero_maree(t)
+	var m := t - n * CYCLE
+	var basse := eau_basse(n)
 	if m < T_BASSE:
-		return EAU_BASSE
+		return basse
 	m -= T_BASSE
 	if m < T_MONTEE:
-		return lerpf(EAU_BASSE, EAU_HAUTE, smoothstep(0.0, 1.0, m / T_MONTEE))
+		return lerpf(basse, EAU_HAUTE, smoothstep(0.0, 1.0, m / T_MONTEE))
 	m -= T_MONTEE
 	if m < T_HAUTE:
 		return EAU_HAUTE
 	m -= T_HAUTE
-	return lerpf(EAU_HAUTE, EAU_BASSE, smoothstep(0.0, 1.0, m / (CYCLE - T_BASSE - T_MONTEE - T_HAUTE)))
+	return lerpf(EAU_HAUTE, eau_basse(n + 1), smoothstep(0.0, 1.0, m / (CYCLE - T_BASSE - T_MONTEE - T_HAUTE)))
+
+
+## Les secondes avant la prochaine grande marée basse (0 si on y est, -1 s'il n'y en a pas encore).
+func avant_grande() -> float:
+	if not grandes_marees:
+		return -1.0
+	var n := numero_maree(temps)
+	var m := temps - n * CYCLE
+	if grande(n) and m < T_BASSE:
+		return 0.0
+	for k in range(1, GRANDE_TOUS + 1):
+		if grande(n + k):
+			return (n + k) * CYCLE - temps
+	return -1.0
 
 
 ## La phase de la marée : « basse », « montee », « haute » ou « descente », et les secondes avant la suivante.
@@ -160,8 +224,9 @@ func maree() -> Dictionary:
 	for i in 4:
 		if m < bornes[i]:
 			var debut: float = 0.0 if i == 0 else bornes[i - 1]
-			return {"phase": noms[i], "reste": bornes[i] - m, "avance": (m - debut) / (bornes[i] - debut)}
-	return {"phase": "basse", "reste": T_BASSE, "avance": 0.0}
+			return {"phase": noms[i], "reste": bornes[i] - m, "avance": (m - debut) / (bornes[i] - debut),
+				"grande": grande(numero_maree(temps))}
+	return {"phase": "basse", "reste": T_BASSE, "avance": 0.0, "grande": false}
 
 
 ## Les secondes avant que les cases basses soient noyées (0 si elles le sont déjà).
@@ -178,7 +243,7 @@ func avant_noyade() -> float:
 
 
 func noyee(c: Vector2i) -> bool:
-	return h(c) == 0 and eau > SEUIL_NOYE
+	return h(c) == 0 and eau > (SEUIL_PROFOND if est_profond(c) else SEUIL_NOYE)
 
 
 func est_noye(b: Dictionary) -> bool:
@@ -191,7 +256,7 @@ func est_noye(b: Dictionary) -> bool:
 # --- Construire et démolir ------------------------------------------------------------------------
 
 func taille(type: String) -> Vector2i:
-	return Vector2i(2, 2) if type == "coeur" else Vector2i(1, 1)
+	return Vector2i(2, 2) if type == "coeur" or type == "phare" else Vector2i(1, 1)
 
 
 func cellules(type: String, c: Vector2i) -> Array[Vector2i]:
@@ -216,7 +281,7 @@ func verrouille(type: String) -> bool:
 
 ## Rend "" si on peut construire ici, sinon la raison, à montrer au joueur.
 func peut_placer(type: String, c: Vector2i) -> String:
-	if not Donnees.BATIMENTS.has(type) or type == "coeur":
+	if not Donnees.BATIMENTS.has(type) or type == "coeur" or type == "phare":
 		return "Impossible"
 	if verrouille(type):
 		return "Pas encore débloqué"
@@ -228,8 +293,8 @@ func peut_placer(type: String, c: Vector2i) -> String:
 		if cases.has(k):
 			return "Place déjà prise"
 	var g := sorte_gisement(c)
-	if type == "foreuse" and g != 1 and g != 2:
-		return "Il faut un gisement de cuivre ou de fer" if g != 3 else "La nacre se récolte avec une nasse"
+	if type == "foreuse" and g != 1 and g != 2 and g != 4:
+		return "Il faut un gisement de cuivre, de fer ou de corail" if g != 3 else "La nacre se récolte avec une nasse"
 	if type == "nasse" and g != 3:
 		return "Il faut un banc de nacre"
 	if type != "foreuse" and type != "nasse" and g != 0:
@@ -276,7 +341,7 @@ func retirer(id: int) -> bool:
 	if not batiments.has(id):
 		return false
 	var b: Dictionary = batiments[id]
-	if b.type == "coeur":
+	if b.type == "coeur" or b.type == "phare":
 		return false
 	if b.type == "coffre":
 		for t in b.sortie:
@@ -374,10 +439,10 @@ func pas() -> void:
 			_machine(b)
 	for f in _filaments:
 		_filament(f)
-	if temps - _cycle_debut >= CYCLE:
+	if temps - _cycle_debut >= FENETRE:
 		debit = _cycle_livres.duplicate()
 		_cycle_livres.clear()
-		_cycle_debut += CYCLE
+		_cycle_debut += FENETRE
 	_verifier_objectif()
 
 
@@ -444,6 +509,8 @@ func _peut_faire(b: Dictionary, r: String) -> bool:
 func duree(b: Dictionary) -> float:
 	match b.type:
 		"foreuse":
+			if sorte_gisement(b.c) == 4:
+				return 2.0
 			var base := 2.5 if sorte_gisement(b.c) == 2 else 2.0
 			return base * (0.5 if h(b.c) == 0 else 1.0)
 		"nasse":
@@ -565,7 +632,9 @@ func capacite(b: Dictionary, t: String) -> int:
 func accepte(b: Dictionary, t: String, depuis: Vector2i) -> bool:
 	match b.type:
 		"coeur":
-			return true
+			return t != "miroir"
+		"phare":
+			return t == "miroir"
 		"repartiteur":
 			return b.sortie.size() < REPARTITEUR_MAX
 		"coffre":
@@ -582,6 +651,10 @@ func _livrer(b: Dictionary, t: String, depuis: Vector2i) -> void:
 		"coeur":
 			_livrer_coeur(t)
 			b.progres = 1.0  # l'affichage fait briller le Cœur
+		"phare":
+			livres[t] = int(livres.get(t, 0)) + 1
+			_cycle_livres[t] = int(_cycle_livres.get(t, 0)) + 1
+			b.progres = 1.0
 		"coffre":
 			b.sortie.append(t)
 		"repartiteur":
@@ -701,6 +774,8 @@ func _debloquer(o: Dictionary) -> void:
 		debloque.append(cle)
 		if String(cle).begins_with("galerie"):
 			ouvrir_galerie(int(String(cle).substr(7)))
+			if not _chargement:
+				_assurer_phare()
 
 
 ## Un objet est « découvert » quand on l'a déjà eu au Cœur (le stock ne montre que ceux-là).
@@ -710,18 +785,19 @@ func decouvert(t: String) -> bool:
 
 # --- Absence (calcul hors ligne) ------------------------------------------------------------------
 
-## Pendant l'absence du joueur, l'usine livre au rythme du dernier cycle de marée complet.
+## Pendant l'absence du joueur, l'usine livre au rythme des trois dernières marées complètes.
 func appliquer_absence(secondes: float) -> Dictionary:
 	var s := clampf(secondes, 0.0, ABSENCE_MAX)
 	var gains := {}
 	for t in debit:
-		var n := int(floor(float(debit[t]) * s / CYCLE))
+		var n := int(floor(float(debit[t]) * s / FENETRE))
 		if n > 0:
 			gains[t] = n
-			stock[t] = int(stock.get(t, 0)) + n
+			if t != "miroir":            # les miroirs vont au phare, pas au stock
+				stock[t] = int(stock.get(t, 0)) + n
 			livres[t] = int(livres.get(t, 0)) + n
 	temps += s
-	_cycle_debut = temps - fmod(temps - _cycle_debut, CYCLE)
+	_cycle_debut = temps - fmod(temps - _cycle_debut, FENETRE)
 	eau = niveau_eau()
 	_verifier_objectif()
 	return gains
@@ -742,13 +818,14 @@ func vers_dict() -> Dictionary:
 	return {
 		"version": 1, "temps": temps, "stock": stock, "livres": livres, "reserve": reserve,
 		"debloque": debloque, "energie": energie, "objectif": objectif, "debit": debit,
-		"cycle_livres": _cycle_livres, "cycle_debut": _cycle_debut, "prochain_id": prochain_id,
+		"cycle_livres": _cycle_livres, "cycle_debut": _cycle_debut, "prochain_id": prochain_id, "fenetre": FENETRE,
 		"batiments": bats,
 	}
 
 
 static func depuis_dict(d: Dictionary) -> Simulation:
 	var s := Simulation.new(false)
+	s._chargement = true
 	s.temps = float(d.get("temps", 0.0))
 	for cle in ["stock", "livres"]:
 		var src: Dictionary = d.get(cle, {})
@@ -764,15 +841,25 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 	# Les déblocages des objectifs déjà atteints (y compris ceux ajoutés depuis la sauvegarde).
 	for cle in d.get("debloque", []):
 		s.debloque.append(String(cle))
+	var avant: Array = s.debloque.duplicate()
 	for i in mini(s.objectif, Donnees.OBJECTIFS.size()):
-		s._debloquer(Donnees.OBJECTIFS[i])
+		var o: Dictionary = Donnees.OBJECTIFS[i]
+		s._debloquer(o)
+		# Un déblocage ajouté par une mise à jour (objectif déjà atteint) : on l'annonce.
+		if o.has("debloque") and o.has("bravo"):
+			var cles: Array = o.debloque if o.debloque is Array else [o.debloque]
+			for cle in cles:
+				if not avant.has(cle):
+					s.evenements.append(o.bravo)
+					break
 	for cle in s.debloque:
 		if String(cle).begins_with("galerie"):
 			s.ouvrir_galerie(int(String(cle).substr(7)))
 	s.debit = {}
 	var db: Dictionary = d.get("debit", {})
+	var fois := 1 if d.has("fenetre") else GRANDE_TOUS   # avant le lot 4, le débit couvrait une seule marée
 	for t in db:
-		s.debit[t] = int(db[t])
+		s.debit[t] = int(db[t]) * fois
 	var cl: Dictionary = d.get("cycle_livres", {})
 	for t in cl:
 		s._cycle_livres[t] = int(cl[t])
@@ -808,6 +895,8 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 		for id in neuve.batiments:
 			var b: Dictionary = neuve.batiments[id]
 			s._ajouter("coeur", b.c, 1)
+	s._chargement = false
+	s._assurer_phare()
 	s.eau = s.niveau_eau()
 	s._changement()
 	return s

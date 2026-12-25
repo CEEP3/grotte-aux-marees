@@ -5,6 +5,7 @@ extends Node3D
 
 const HAUT_ROCHE := 1.9
 const FOND_MER := -1.0
+const FOND_PHARE := -0.52      ## les fonds du phare : sous la marée basse, au-dessus d'une grande marée basse
 const LARGEUR_FILAMENT := 0.24
 
 var sim: Simulation
@@ -85,6 +86,8 @@ func y_case(c: Vector2i) -> float:
 		return HAUT_ROCHE + loin * 0.7 + _bruit(c) * 1.1
 	if hh == Simulation.MER:
 		return FOND_MER
+	if hh == 0 and sim.est_profond(c):
+		return FOND_PHARE
 	return hh * Simulation.NIVEAU
 
 
@@ -203,6 +206,9 @@ func _couleur(c: Vector2i) -> Color:
 		1: base = base.lerp(Color("6a4a32"), 0.55)
 		2: base = base.lerp(Color("5a3534"), 0.6)
 		3: base = base.lerp(Color("5f7078"), 0.5)
+		4: base = base.lerp(Color("7a3550"), 0.55)
+	if hh == 0 and sim.est_profond(c) and sim.sorte_gisement(c) == 0:
+		base = base.lerp(Color("1f3a4a"), 0.5)
 	return base.lightened((_bruit(c) - 0.5) * 0.08)
 
 
@@ -216,7 +222,8 @@ func _faire_decor() -> void:
 	_faire_terrain()
 	_faire_cristaux()
 	_faire_stalagmites()
-	for g in [[2, Vector3(9, 2.4, 29), Color("ff9a72"), 0.9, 10.0], [3, Vector3(24, 2.0, 31), Color("8fd8ff"), 1.8, 11.0]]:
+	for g in [[2, Vector3(9, 2.4, 29), Color("ff9a72"), 0.9, 10.0], [3, Vector3(24, 2.0, 31), Color("8fd8ff"), 1.8, 11.0],
+			[4, Vector3(15, 2.2, 47), Color("ff8fb8"), 1.2, 12.0]]:
 		if sim.galerie_ouverte(g[0]):
 			var o := OmniLight3D.new()
 			o.position = g[1]
@@ -294,7 +301,15 @@ func _faire_cristaux() -> void:
 	formes[1] = p_cuivre
 	formes[2] = p_fer
 	formes[3] = coquille
-	var listes := {1: [], 2: [], 3: []}
+	var branche := CylinderMesh.new()
+	branche.top_radius = 0.025
+	branche.bottom_radius = 0.05
+	branche.height = 0.34
+	branche.radial_segments = 5
+	branche.rings = 1
+	branche.material = mat("corail")
+	formes[4] = branche
+	var listes := {1: [], 2: [], 3: [], 4: []}
 	for y in sim.haut:
 		for x in sim.larg:
 			var c := Vector2i(x, y)
@@ -307,6 +322,8 @@ func _faire_cristaux() -> void:
 				var t: Transform3D
 				if g == 3:
 					t = Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * (0.8 + 0.15 * k)), centre(c) + off + Vector3(0, 0.03, 0))
+				elif g == 4:
+					t = Transform3D(Basis(Vector3(cos(a), 0, sin(a)).normalized(), 0.5).scaled(Vector3.ONE * (0.8 + 0.2 * k)), centre(c) + off + Vector3(0, 0.15, 0))
 				else:
 					t = Transform3D(Basis(Vector3(sin(a), 0, cos(a)).normalized(), 0.35).scaled(Vector3.ONE * (0.7 + 0.12 * k)), centre(c) + off + Vector3(0, 0.12, 0))
 				listes[g].append(t)
@@ -425,6 +442,18 @@ static func mat(nom: String) -> Material:
 		"fil":
 			m.albedo_color = Color("5af2d8"); m.emission_enabled = true; m.emission = Color("2fd6c0")
 			m.emission_energy_multiplier = 1.4
+		"corail":
+			m.albedo_color = Color("ff6f9a"); m.emission_enabled = true; m.emission = Color("ff4f88")
+			m.emission_energy_multiplier = 1.5; m.roughness = 0.6
+		"verre":
+			m.albedo_color = Color(0.55, 1.0, 0.85, 0.7); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.emission_enabled = true; m.emission = Color("6fffd0"); m.emission_energy_multiplier = 0.9; m.roughness = 0.05
+		"miroir":
+			m.albedo_color = Color("f2f6ff"); m.metallic = 1.0; m.roughness = 0.05; m.emission_enabled = true
+			m.emission = Color("dfe8ff"); m.emission_energy_multiplier = 0.8
+		"faisceau":
+			m.albedo_color = Color(1.0, 0.95, 0.7, 0.18); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		"noye":
 			m.albedo_color = Color("3c8cff"); m.emission_enabled = true; m.emission = Color("3c8cff"); m.emission_energy_multiplier = 3.0
 		"energie":
@@ -578,6 +607,30 @@ static func modele(type: String) -> Node3D:
 			rotor.position = Vector3(0.22, 0.3, 0.22)
 			rotor.add_child(_cylindre(0.02, 0.02, 0.5, "laiton", Vector3(0, 0.25, 0), 4))
 			rotor.add_child(_sphere(0.09, "turquoise", Vector3(0, 0.55, 0)))
+		"phare":
+			# Une tour de pierre penchée par la mer, la lanterne en haut ; le rotor porte le faisceau.
+			n.add_child(_cylindre(0.75, 0.9, 0.3, "pierre", Vector3(0, 0.15, 0), 10))
+			n.add_child(_cylindre(0.42, 0.62, 2.2, "pierre", Vector3(0, 1.4, 0), 10))
+			n.add_child(_cylindre(0.5, 0.5, 0.1, "laiton", Vector3(0, 2.55, 0), 10))
+			var lampe := _sphere(0.3, "lanterne", Vector3(0, 2.85, 0))
+			lampe.name = "lampe"
+			lampe.material_override = (mat("lanterne") as StandardMaterial3D).duplicate()
+			n.add_child(lampe)
+			n.add_child(_cylindre(0.0, 0.42, 0.35, "laiton_sombre", Vector3(0, 3.3, 0), 10))
+			rotor.position = Vector3(0, 2.85, 0)
+			var faisceau := _cylindre(1.6, 0.15, 7.0, "faisceau", Vector3(0, 3.5, 0), 12)
+			faisceau.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var bras := Node3D.new()
+			bras.rotation.z = -PI / 2
+			bras.add_child(faisceau)
+			rotor.add_child(bras)
+			var feu := OmniLight3D.new()
+			feu.name = "feu"
+			feu.light_color = Color("ffe9a8")
+			feu.light_energy = 0.0
+			feu.omni_range = 6.0
+			n.add_child(feu)
+			feu.position = Vector3(0, 3.0, 0)
 		"coeur":
 			n.add_child(_cylindre(0.85, 0.95, 0.25, "pierre", Vector3(0, 0.12, 0), 8))
 			for k in 3:
@@ -607,12 +660,12 @@ static func angle(dir: int) -> float:
 
 func _faire_noeud(b: Dictionary) -> Node3D:
 	var n := modele(b.type)
-	if b.type == "coeur":
+	if b.type == "coeur" or b.type == "phare":
 		n.position = Vector3(b.c.x + 1.0, y_case(b.c), b.c.y + 1.0)
 	else:
 		n.position = centre(b.c)
 		n.rotation.y = angle(b.dir)
-	if b.type != "coeur":
+	if b.type != "coeur" and b.type != "phare":
 		var marque := _sphere(0.09, "bloque", Vector3(0, 1.25, 0))
 		marque.name = "marque"
 		marque.visible = false
@@ -697,6 +750,26 @@ func _faire_objets() -> void:
 				cy.bottom_radius = 0.1
 				cy.height = 0.04
 				cy.radial_segments = 10
+				cy.rings = 1
+				forme = cy
+			"corail":
+				var cy := CylinderMesh.new()
+				cy.top_radius = 0.02
+				cy.bottom_radius = 0.06
+				cy.height = 0.16
+				cy.radial_segments = 5
+				cy.rings = 1
+				forme = cy
+			"verre":
+				var b := BoxMesh.new()
+				b.size = Vector3(0.14, 0.1, 0.14)
+				forme = b
+			"miroir":
+				var cy := CylinderMesh.new()
+				cy.top_radius = 0.12
+				cy.bottom_radius = 0.12
+				cy.height = 0.03
+				cy.radial_segments = 12
 				cy.rings = 1
 				forme = cy
 			"lanterne":
@@ -798,6 +871,18 @@ func _animer(delta: float) -> void:
 				m.emission_energy_multiplier = lerpf(m.emission_energy_multiplier, cible, minf(1.0, delta * 5.0))
 				var g := 1.0 + (sin(t * 4.0) * 0.05 if marche else 0.0)
 				chapeau.scale = Vector3(g, 1.0 / g, g)
+			"phare":
+				# Chaque étape : plus de lumière, un faisceau plus long et plus rapide.
+				var etape := sim.etape_phare()
+				var feu := n.get_node("feu") as OmniLight3D
+				feu.light_energy = lerpf(feu.light_energy, etape * 1.1 + float(b.progres) * 2.0, minf(1.0, delta * 3.0))
+				feu.omni_range = 6.0 + etape * 3.5
+				rotor.visible = etape >= 2
+				rotor.rotation.y += delta * (0.4 + etape * 0.15)
+				rotor.scale = Vector3.ONE * (0.6 + etape * 0.12)
+				var lm := (n.get_node("lampe") as MeshInstance3D).material_override as StandardMaterial3D
+				lm.emission_energy_multiplier = 0.3 + etape * 1.0 + sin(t * 2.0) * 0.1
+				b.progres = maxf(0.0, float(b.progres) - delta)
 			"coeur":
 				rotor.rotation.y += delta * 0.6
 				rotor.position.y = 1.35 + sin(t * 1.3) * 0.08
