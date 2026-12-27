@@ -24,6 +24,9 @@ var _objets := {}          ## type d'objet → MultiMeshInstance3D
 var _spores: CPUParticles3D
 var _env: Environment
 var _soleil: DirectionalLight3D
+var _plafond: MeshInstance3D
+var _personne := false
+var _sous_eau := false
 var guide_actif := true    ## la flèche lumineuse vers l'objectif (réglable dans le menu)
 var _guide: Node3D
 var _guide_case := Vector2i(-1, -1)
@@ -271,6 +274,7 @@ func _faire_terrain() -> void:
 		_mat_terrain = ShaderMaterial.new()
 		_mat_terrain.shader = load("res://shaders/terrain.gdshader")
 	_terrain.material_override = _mat_terrain
+	_mat_terrain.set_shader_parameter("personne", 1.0 if _personne else 0.0)
 	_decor.add_child(_terrain)
 
 
@@ -822,6 +826,36 @@ func _process(delta: float) -> void:
 	_animer(delta)
 	_dessiner_objets()
 	_mettre_guide(delta)
+	# Sous l'eau (première personne) : un brouillard bleu, épais.
+	var cam3d := get_viewport().get_camera_3d()
+	var dessous := cam3d != null and cam3d.global_position.y < _eau.position.y
+	if dessous != _sous_eau:
+		_sous_eau = dessous
+		_env.fog_light_color = Color("12506a") if dessous else Color("0d1a26")
+		_env.fog_density = 0.35 if dessous else 0.012
+
+
+## Le plafond de la grotte : seulement à la première personne (il cacherait tout en vue de dessus).
+func montrer_plafond(oui: bool) -> void:
+	if _plafond == null:
+		var plan := PlaneMesh.new()
+		plan.size = Vector2(sim.larg + 40, sim.haut + 40)
+		plan.flip_faces = true
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("141a26")
+		m.roughness = 1.0
+		plan.material = m
+		_plafond = MeshInstance3D.new()
+		_plafond.mesh = plan
+		_plafond.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_plafond)
+	_plafond.position = Vector3(sim.larg * 0.5, 4.6, sim.haut * 0.5)
+	_plafond.visible = oui
+	if _mat_terrain:
+		_mat_terrain.set_shader_parameter("personne", 1.0 if oui else 0.0)
+	_personne = oui
+	if _soleil:
+		_soleil.light_energy = 0.3 if oui else 0.55      # une grotte, vue de l'intérieur, est plus sombre
 
 
 ## La flèche-guide : une pointe lumineuse qui flotte au-dessus de l'endroit utile pour l'objectif en cours.

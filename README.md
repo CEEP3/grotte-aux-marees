@@ -14,12 +14,18 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 
 ## Commandes
 
+On joue à la **première personne** (comme Satisfactory) ; **Tab** passe en vue de dessus pour planifier.
+
 | Touche | Action |
 | --- | --- |
-| Z Q S D (W A S D) ou flèches | se déplacer (Maj = plus vite) |
-| A / E (Q / E), clic droit glissé | tourner la vue |
-| Molette, clic du milieu glissé | zoomer, déplacer la vue |
-| 1 à 9 | choisir un bâtiment |
+| Z Q S D (W A S D) ou flèches | marcher (Maj = courir) ; vue de dessus : déplacer la vue |
+| Souris | regarder ; on construit là où vise le viseur, au centre de l'écran |
+| Espace | sauter, remonter à la surface de l'eau |
+| Tab | première personne ↔ vue de dessus |
+| Alt | montrer la souris (pour cliquer la barre d'outils) |
+| Molette | changer d'outil ; vue de dessus : zoomer |
+| A / E (Q / E), clic droit glissé | vue de dessus : tourner la vue |
+| 0 à 9 | choisir un bâtiment |
 | Clic gauche | construire (filament : cliquer et glisser) |
 | R (Maj + R) | tourner le bâtiment |
 | X | démolir (clic ou glisser) |
@@ -56,8 +62,9 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 ```sh
 sh outils/godot.sh godot --headless --import                 # une fois
 sh outils/godot.sh godot --headless -s tests/simulation.gd   # les règles
-sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier
-sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2 | phare | compte] [x,z,distance]
+sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier (vue de dessus)
+sh outils/godot.sh godot --headless -s tests/personne.gd     # la première personne
+sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2 | phare | compte | aide | personne] [x,z,distance]
 sh outils/exporter.sh                                         # build/web : version web, .exe Windows, Linux
 ```
 

@@ -1,6 +1,6 @@
 ## Le jeu : relie la simulation, le monde 3D, la caméra, la construction et l'interface.
 ## Sauvegarde automatique sur l'appareil, calcul du temps d'absence au retour.
-## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | phare | compte | aide]
+## Capture sans joueur : godot -- capture image.png [secondes de marée] [lot2 | phare | compte | aide | personne [x,z,lacet]]
 extends Node3D
 
 const FICHIER := "user://partie.json"     ## la partie 1 (les parties 2 et 3 : partie-2.json, partie-3.json)
@@ -46,7 +46,12 @@ func _ready() -> void:
 	add_child(monde)
 	cam = CameraGrotte.new()
 	cam.limites = Rect2(2, 2, sim.larg - 4, sim.haut - 4)
-	cam.cible = Vector3(17, 0.5, 9)
+	cam.cible = Vector3(17.5, 0.5, 9.5)
+	cam.sim = sim
+	cam.monde = monde
+	cam.mode = String(_reglages.get_value("jeu", "vue", "personne"))
+	if _capture != "":
+		cam.mode = "personne" if args.size() >= 4 and args[3] == "personne" else "dessus"
 	add_child(cam)
 	construction = Construction.new(sim, monde, cam)
 	add_child(construction)
@@ -85,6 +90,7 @@ func _ready() -> void:
 		_reglages.set_value("jeu", "guide", oui)
 		_reglages.save(REGLAGES))
 	interface.emplacement_demande.connect(changer_emplacement)
+	cam.ui_bloque = func(): return interface.menu_ouvert() or interface.aide_visible() or (en_ligne != null and en_ligne.ouvert())
 	interface.resume_emplacement = resume_emplacement
 	interface.emplacement = emplacement
 	en_ligne.actif = emplacement == 1
@@ -105,6 +111,15 @@ func _ready() -> void:
 			cam.cible = Vector3(float(v[0]), 0.5, float(v[1]))
 			cam.distance = float(v[2])
 			cam.distance_cible = cam.distance
+		elif args.size() >= 4 and args[3] == "personne":
+			# Debout près de la chaîne du haut, face au nord : foreuse, four, filaments et Cœur.
+			var x := float(args[4].split(",")[0]) if args.size() >= 5 else 15.5
+			var z := float(args[4].split(",")[1]) if args.size() >= 5 else 11.5
+			cam.pieds = Vector3(x, cam._hauteur_sous(Vector2(x, z)), z)
+			cam.cible = Vector3(x, 0.5, z)
+			cam._derniere_cible = cam.cible
+			cam.lacet = float(args[4].split(",")[2]) if args.size() >= 5 else 0.25
+			cam.tangage = -0.18
 		elif args.size() >= 4 and args[3] == "compte":
 			sim.debloque.append("quai")
 			sim.stock.lingot = 50
@@ -182,6 +197,9 @@ static func fichier(n: int) -> String:
 
 func sauver() -> void:
 	_depuis_sauvegarde = 0.0
+	if cam and _capture == "":
+		_reglages.set_value("jeu", "vue", cam.mode)
+		_reglages.save(REGLAGES)
 	var d := partie()
 	var f := FileAccess.open(fichier(emplacement), FileAccess.WRITE)
 	if f:
@@ -228,6 +246,7 @@ func _qualite(haute: bool) -> void:
 
 func _changer_sim(s: Simulation) -> void:
 	sim = s
+	cam.sim = sim
 	monde.changer_sim(sim)
 	construction.changer_sim(sim)
 	interface.changer_sim(sim)

@@ -51,6 +51,8 @@ var _bouton_taille: Button
 var _bouton_guide: Button
 var _boutons_emplacements: Array = []
 var _carte: TextureRect
+var _viseur: Label
+var _conseil_souris: Label
 var _carte_image: Image
 var _t_carte := 1.0
 const CARTE_PX := 3
@@ -102,6 +104,7 @@ func _ready() -> void:
 	_messages.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	racine.add_child(_messages)
 	_faire_debits(racine)
+	_faire_viseur(racine_barre)
 	_faire_aide(racine)
 	_faire_menu(racine)
 	construction.outil_change.connect(_outil_change)
@@ -289,6 +292,34 @@ func _faire_outils(racine: Control) -> void:
 	aide.focus_mode = Control.FOCUS_NONE
 	aide.pressed.connect(func(): _aide.visible = not _aide.visible)
 	h.add_child(aide)
+
+
+## Le viseur au centre de l'écran (première personne) et le rappel « clic pour reprendre la souris ».
+func _faire_viseur(racine: Control) -> void:
+	_viseur = _label("+", 26, Color(1, 1, 1, 0.85))
+	_viseur.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_viseur.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_viseur.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_viseur.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_viseur.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_viseur.add_theme_constant_override("outline_size", 4)
+	_viseur.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	racine.add_child(_viseur)
+	_conseil_souris = _label("Clique dans la grotte pour regarder avec la souris   ·   Tab : vue de dessus", 15, TEXTE)
+	_conseil_souris.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_conseil_souris.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_conseil_souris.position.y += 150
+	_conseil_souris.add_theme_constant_override("outline_size", 5)
+	_conseil_souris.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	racine.add_child(_conseil_souris)
+
+
+func _mettre_viseur() -> void:
+	var cam := construction.cam
+	var personne := cam.mode == "personne"
+	_viseur.visible = personne and not menu_ouvert()
+	_conseil_souris.visible = personne and not cam.souris_capturee() and not menu_ouvert() and not _aide.visible \
+		and DisplayServer.get_name() != "headless"
 
 
 ## La mini-carte (à droite, sous l'objectif) : galeries, eau, bâtiments, machines à l'arrêt en rouge.
@@ -488,10 +519,13 @@ func _faire_aide(racine: Control) -> void:
 	v.add_child(texte)
 	v.add_child(HSeparator.new())
 	var touches := [
-		[_touches_deplacement(), "se déplacer (Maj = plus vite)"],
-		[_touches_rotation(), "tourner la vue"],
-		["Molette", "zoomer"],
-		["Clic du milieu glissé", "déplacer la vue"],
+		[_touches_deplacement(), "marcher (Maj = courir)"],
+		["Souris", "regarder ; viser au centre pour construire"],
+		["Espace", "sauter, remonter à la surface"],
+		["Tab", "vue de dessus (pour planifier) ou première personne"],
+		["Alt", "montrer la souris (barre d'outils)"],
+		[_touches_rotation(), "vue de dessus : tourner la vue"],
+		["Molette", "changer d'outil (vue de dessus : zoomer)"],
 		["0 à 9", "choisir un bâtiment"],
 		["Clic sur un quai", "choisir l'ami qui reçoit les colis"],
 		["Clic gauche", "construire (filament : clic et glisser)"],
@@ -719,6 +753,10 @@ func montrer_aide(oui: bool) -> void:
 	_aide.visible = oui
 
 
+func aide_visible() -> bool:
+	return _aide.visible
+
+
 func menu_ouvert() -> bool:
 	return _menu.visible
 
@@ -786,6 +824,7 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_mettre_debits(delta)
+	_mettre_viseur()
 	_mettre_carte(delta)
 	for t in _stock:
 		(_stock[t] as Label).text = str(int(sim.livres.get(t, 0) if t == "miroir" else sim.stock.get(t, 0)))
@@ -863,6 +902,8 @@ func _mettre_maree() -> void:
 
 func _placer_bulle() -> void:
 	var souris := get_viewport().get_mouse_position()
+	if construction.cam.mode == "personne" and construction.cam.souris_capturee():
+		souris = get_viewport().get_visible_rect().size * 0.5      # on vise au centre
 	var survol_ui := get_viewport().gui_get_hovered_control()
 	if survol_ui == null or survol_ui.mouse_filter == Control.MOUSE_FILTER_IGNORE:
 		var info := construction.info_survol()

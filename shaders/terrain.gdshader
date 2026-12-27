@@ -4,6 +4,18 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 
 uniform float grille = 0.0;
 uniform float eau = -0.35;
+uniform float personne = 0.0;   // 1 à la première personne : sol vu de près, sans reflet éblouissant
+
+float bruit(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
+	float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+	float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+	float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 
 varying vec3 pos_monde;
 varying vec3 nrm_monde;
@@ -25,6 +37,10 @@ void fragment() {
 	float mouille = 1.0 - smoothstep(0.0, 0.08, pos_monde.y - 0.02);
 	c *= mix(1.0, 0.8, mouille * 0.6);
 	rugosite = mix(rugosite, 0.35, mouille * 0.6);
+	// De près, la roche a du grain (deux échelles de bruit).
+	float grain = bruit(pos_monde.xz * 3.0 + pos_monde.y * 2.0) * 0.6 + bruit(pos_monde.xz * 11.0) * 0.4;
+	c *= mix(1.0, 0.7 + grain * 0.55, personne);
 	ALBEDO = c;
-	ROUGHNESS = rugosite;
+	ROUGHNESS = mix(rugosite, 0.95, personne);
+	SPECULAR = mix(0.5, 0.12, personne);
 }
