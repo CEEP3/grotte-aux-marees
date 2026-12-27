@@ -1,5 +1,16 @@
 # Journal des changements
 
+## 0.8.0 (grand chantier, lot 2 : les phases 2 et 3 du Grand Phare)
+
+- **Phases 2 et 3 du Grand Phare** (« La tour de pierre », « L'escalier de nacre ») et **paliers 2 et 3** :
+  11 jalons de plus au Socle (J). Le Socle défile, et un palier terminé tient sur une ligne.
+- **Pureté des gisements** : pauvre, normal ou pur (la foreuse et la nasse vont 2 fois plus vite sur un pur).
+  Les purs sont loin du phare : de quoi partir explorer.
+- **Filaments Mk2 et Mk3**, 2 et 3 fois plus rapides : retracer une ligne l'améliore d'un seul trait.
+- **Constructeur** (G), **fusionneur** (B) et **passerelle** (N) ; **poutres**, **rotors** et **cadres de nacre**.
+- Sept objectifs de plus. La barre d'outils se resserre pour tout montrer.
+- Les parties du lot 1 se poursuivent (leurs filaments restent en Mk1).
+
 ## 0.7.0 (grand chantier, lot 1 : le moteur des grandes usines et le Grand Phare)
 
 - **Le Grand chantier** : une nouvelle partie commence dans une grotte 4 fois plus grande, avec le **Grand Phare**

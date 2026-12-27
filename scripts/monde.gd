@@ -341,8 +341,11 @@ func _faire_cristaux() -> void:
 			var g := sim.sorte_gisement(c)
 			if g == 0:
 				continue
-			for k in 4:
-				var a := (x * 7 + y * 13 + k * 5) % 17
+			var pur := sim.purete_de(c)
+			var nb: int = [0, 2, 4, 6][pur]
+			var gros: float = [1.0, 0.75, 1.0, 1.35][pur]
+			for k in nb:
+				var a: int = (x * 7 + y * 13 + k * 5) % 17
 				var off := Vector3(cos(a) * 0.3, 0, sin(a * 1.7) * 0.3)
 				var t: Transform3D
 				if g == 3:
@@ -351,6 +354,7 @@ func _faire_cristaux() -> void:
 					t = Transform3D(Basis(Vector3(cos(a), 0, sin(a)).normalized(), 0.5).scaled(Vector3.ONE * (0.8 + 0.2 * k)), centre(c) + off + Vector3(0, 0.15, 0))
 				else:
 					t = Transform3D(Basis(Vector3(sin(a), 0, cos(a)).normalized(), 0.35).scaled(Vector3.ONE * (0.7 + 0.12 * k)), centre(c) + off + Vector3(0, 0.12, 0))
+				t.basis = t.basis.scaled(Vector3.ONE * gros)
 				listes[g].append(t)
 	for g in listes:
 		var liste: Array = listes[g]
@@ -660,6 +664,34 @@ static func modele(type: String) -> Node3D:
 			feu.omni_range = 6.0
 			n.add_child(feu)
 			feu.position = Vector3(0, 3.0, 0)
+		"constructeur":
+			# Une presse : un socle, deux colonnes et un marteau qui descend.
+			n.add_child(_boite(Vector3(0.84, 0.24, 0.8), "laiton_sombre", Vector3(0, 0.12, 0)))
+			n.add_child(_boite(Vector3(0.12, 0.8, 0.12), "laiton", Vector3(-0.3, 0.6, 0)))
+			n.add_child(_boite(Vector3(0.12, 0.8, 0.12), "laiton", Vector3(0.3, 0.6, 0)))
+			n.add_child(_boite(Vector3(0.78, 0.1, 0.2), "laiton", Vector3(0, 1.0, 0)))
+			n.add_child(_boite(Vector3(0.4, 0.04, 0.4), "turquoise", Vector3(0, 0.26, 0)))
+			rotor.position = Vector3(0, 0.62, 0)
+			rotor.add_child(_boite(Vector3(0.44, 0.16, 0.36), "pierre"))
+		"fusionneur":
+			# Un entonnoir de laiton : trois bouches, une sortie.
+			n.add_child(_cylindre(0.34, 0.26, 0.2, "laiton_sombre", Vector3(0, 0.1, 0), 8))
+			n.add_child(_cylindre(0.32, 0.12, 0.26, "laiton", Vector3(0, 0.33, 0), 8))
+			rotor.position = Vector3(0, 0.5, 0)
+			rotor.add_child(_sphere(0.1, "turquoise"))
+		"passerelle":
+			# Deux rubans qui se croisent, l'un passant en arche au-dessus de l'autre.
+			n.add_child(_boite(Vector3(0.9, 0.06, 0.26), "turquoise", Vector3(0, 0.05, 0)))
+			n.add_child(_boite(Vector3(0.26, 0.06, 0.36), "turquoise", Vector3(0, 0.34, 0)))
+			for k in 2:
+				var z := -0.32 if k == 0 else 0.32
+				var pente := _boite(Vector3(0.26, 0.05, 0.38), "turquoise", Vector3(0, 0.19, z * 1.05))
+				pente.rotation.x = 0.75 if k == 0 else -0.75
+				n.add_child(pente)
+			for k in 4:
+				var px := -0.17 if k % 2 == 0 else 0.17
+				var pz := -0.12 if k < 2 else 0.12
+				n.add_child(_cylindre(0.025, 0.025, 0.32, "laiton", Vector3(px, 0.16, pz), 6))
 		"grand_phare":
 			# Une tour en ruine dans ses échafaudages : elle monte à chaque phase terminée.
 			n.add_child(_cylindre(1.4, 1.5, 0.35, "pierre", Vector3(0, 0.17, 0), 14))
@@ -740,17 +772,19 @@ func maillage_filaments(liste: Array) -> ArrayMesh:
 		var ctr := centre(f.c) + Vector3(0, 0.035, 0)
 		var e := _bord(f.c, f.entree_dir) + Vector3(0, 0.035, 0)
 		var s := _bord(f.c, f.dir) + Vector3(0, 0.035, 0)
-		_ruban(st, e, ctr, 0.0, 0.5)
-		_ruban(st, ctr, s, 0.5, 1.0)
+		# Le niveau du filament (Mk1 à Mk3) passe au shader par la couleur des sommets : vitesse et teinte.
+		var col := Color(clampi(int(f.get("niv", 1)), 1, 3) / 3.0, 0, 0)
+		_ruban(st, e, ctr, 0.0, 0.5, col)
+		_ruban(st, ctr, s, 0.5, 1.0, col)
 		var w := LARGEUR_FILAMENT * 0.5
-		_ruban(st, ctr - Vector3(w, 0, 0), ctr + Vector3(w, 0, 0), 0.5, 0.5)
+		_ruban(st, ctr - Vector3(w, 0, 0), ctr + Vector3(w, 0, 0), 0.5, 0.5, col)
 		vide = false
 	if vide:
 		return null
 	return st.commit()
 
 
-func _ruban(st: SurfaceTool, a: Vector3, b: Vector3, u0: float, u1: float) -> void:
+func _ruban(st: SurfaceTool, a: Vector3, b: Vector3, u0: float, u1: float, col := Color(1.0 / 3.0, 0, 0)) -> void:
 	var dirv := (b - a)
 	if dirv.length() < 0.001:
 		return
@@ -759,6 +793,7 @@ func _ruban(st: SurfaceTool, a: Vector3, b: Vector3, u0: float, u1: float) -> vo
 		[a + p, Vector2(u0, 0)], [b - p, Vector2(u1, 1)], [a - p, Vector2(u0, 1)]]
 	for q in pts:
 		st.set_normal(Vector3.UP)
+		st.set_color(col)
 		st.set_uv(q[1])
 		st.add_vertex(q[0])
 
@@ -982,7 +1017,7 @@ func _filaments_par_zones(par_zone: Dictionary) -> void:
 	for z in par_zone:
 		var sig := []
 		for f in par_zone[z]:
-			sig.append(f.id * 16 + f.dir * 4 + f.entree_dir)
+			sig.append(f.id * 64 + int(f.get("niv", 1)) * 16 + f.dir * 4 + f.entree_dir)
 		var e := hash(sig)
 		if _sig_fil.get(z, 0) == e and _zones_fil.has(z):
 			continue
@@ -1141,6 +1176,10 @@ func _animer(delta: float) -> void:
 			"repartiteur":
 				if marche:
 					rotor.rotation.y += delta * 4.0
+			"constructeur":
+				rotor.position.y = 0.62 + (absf(sin(t * 4.0)) * 0.22 if marche else 0.22)
+			"fusionneur":
+				rotor.position.y = 0.5 + (sin(t * 6.0) * 0.04 if marche else 0.0)
 			"nasse":
 				rotor.position.y = sin(t * 2.0) * 0.03 if marche else 0.0
 			"quai":

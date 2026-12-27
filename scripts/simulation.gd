@@ -32,9 +32,12 @@ const ROCHE := -2
 const MER := -1
 const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]
 ## Les bâtiments qui travaillent à chaque pas (le moulin et le Cœur sont à part).
-const MACHINES := ["foreuse", "four", "bobineuse", "coffre", "repartiteur", "assembleur", "nasse"]
+const MACHINES := ["foreuse", "four", "bobineuse", "coffre", "repartiteur", "assembleur", "nasse", "constructeur",
+	"fusionneur", "passerelle"]
 ## Ceux qui posent ce qu'ils produisent devant eux.
-const AVEC_SORTIE := ["foreuse", "four", "bobineuse", "coffre", "assembleur", "nasse"]
+const AVEC_SORTIE := ["foreuse", "four", "bobineuse", "coffre", "assembleur", "nasse", "constructeur", "fusionneur"]
+const FUSION_MAX := 2              ## objets en attente dans un fusionneur
+const PASSERELLE_MAX := 2          ## objets en attente sur chaque voie d'une passerelle
 
 var larg := 0
 var haut := 0
@@ -43,6 +46,7 @@ var hauteur_vraie := PackedInt32Array()
 var zone := PackedByteArray()          ## 0 grotte de départ, 2 ou 3 : galerie à ouvrir
 var gisement := PackedByteArray()      ## 0 rien, 1 cuivre, 2 fer, 3 nacre, 4 corail-lumière
 var profond := PackedByteArray()       ## 1 : fond du phare (ne découvre qu'aux grandes marées)
+var purete := PackedByteArray()        ## 1 pauvre, 2 normal, 3 pur (Grand chantier ; la grotte : tout est normal)
 var phare_case := Vector2i(-1, -1)
 var grand_phare_case := Vector2i(-1, -1)
 var grandes_marees := false            ## vrai quand le Phare englouti est ouvert (toujours dans le Grand chantier)
@@ -75,7 +79,7 @@ var _machines: Array = []
 var _filaments: Array = []
 var _moulins: Array = []
 var _tic := 0
-enum {K_AUTRE, K_COFFRE, K_NASSE, K_FOREUSE, K_RECETTE}
+enum {K_AUTRE, K_COFFRE, K_NASSE, K_FOREUSE, K_RECETTE, K_FUSION, K_PASSERELLE}
 var _echeances := {}       ## pas → filaments dont le premier objet arrive au bout à ce pas
 var _eau_bas := false      ## l'eau couvre les cases basses (ce pas)
 var _eau_profond := false  ## l'eau couvre les fonds du phare (ce pas)
@@ -87,6 +91,11 @@ func _init(avec_coeur := true, m := "grotte") -> void:
 	if monde == "chantier":
 		grandes_marees = true
 		charger_carte(CarteChantier.CARTE, [], avec_coeur)
+		for y in mini(haut, CarteChantier.PURETE.size()):
+			var l := String(CarteChantier.PURETE[y])
+			for x in mini(larg, l.length()):
+				if l[x].is_valid_int():
+					purete[y * larg + x] = int(l[x])
 		reserve = Donnees.RESERVE_CHANTIER.duplicate()
 	else:
 		charger_carte(Donnees.CARTE, Donnees.ZONES, avec_coeur)
@@ -106,6 +115,8 @@ func charger_carte(lignes: Array, zones: Array, avec_coeur := true) -> void:
 	zone.resize(larg * haut)
 	gisement.resize(larg * haut)
 	profond.resize(larg * haut)
+	purete.resize(larg * haut)
+	purete.fill(2)
 	var coeur := Vector2i(-1, -1)
 	for y in haut:
 		var ligne := String(lignes[y])
@@ -183,6 +194,49 @@ func h(c: Vector2i) -> int:
 
 func sorte_gisement(c: Vector2i) -> int:
 	return gisement[c.y * larg + c.x] if dans(c) and h(c) >= 0 else 0
+
+
+## Vitesse de chaque niveau de filament (appelée très souvent : un tableau, pas de calcul).
+var _vitesses := PackedFloat32Array([0.0] + Donnees.FILAMENTS.map(func(n): return VITESSE * float(n.vitesse)))
+
+
+## La pureté du gisement de cette case (1 pauvre, 2 normal, 3 pur).
+func purete_de(c: Vector2i) -> int:
+	return purete[c.y * larg + c.x] if dans(c) else 2
+
+
+## Les outils de la barre, selon le monde.
+func outils() -> Array:
+	return Donnees.OUTILS + Donnees.OUTILS_CHANTIER if monde == "chantier" else Donnees.OUTILS
+
+
+## Le meilleur niveau de filament débloqué (1 à 3) : c'est celui qu'on pose.
+func niveau_filament() -> int:
+	var n := 1
+	for i in Donnees.FILAMENTS.size():
+		var cle: String = Donnees.FILAMENTS[i].cle
+		if cle == "" or debloque.has(cle):
+			n = i + 1
+	return n
+
+
+func vitesse_filament(f: Dictionary) -> float:
+	return _vitesses[f.niv]
+
+
+## Améliore un filament (les objets en route gardent leur place et vont plus vite).
+func ameliorer(id: int, niv: int) -> bool:
+	var f: Dictionary = batiments.get(id, {})
+	if f.is_empty() or f.type != "filament" or int(f.get("niv", 1)) == niv:
+		return false
+	var pos := positions(f, _tic)
+	for j in pos.size():
+		f.objets[j].b = pos[j]
+		f.objets[j].k = _tic
+	f["niv"] = niv
+	version += 1
+	_planifier(f)
+	return true
 
 
 func a_gisement(c: Vector2i) -> bool:
@@ -359,7 +413,10 @@ func placer(type: String, c: Vector2i, dir: int) -> int:
 		var cout: Dictionary = Donnees.BATIMENTS[type].cout
 		for t in cout:
 			stock[t] = int(stock[t]) - int(cout[t])
-	return _ajouter(type, c, dir)
+	var id := _ajouter(type, c, dir)
+	if type == "filament":
+		batiments[id]["niv"] = niveau_filament()
+	return id
 
 
 func _ajouter(type: String, c: Vector2i, dir: int) -> int:
@@ -471,7 +528,8 @@ func _preparer(b: Dictionary) -> void:
 			bas = 2 if est_profond(k) and bas != 1 else 1
 	b["_bas"] = bas
 	b["_duree"] = duree(b)
-	b["_k"] = {"coffre": K_COFFRE, "nasse": K_NASSE, "foreuse": K_FOREUSE}.get(b.type, K_RECETTE if def.has("recettes") else K_AUTRE)
+	b["_k"] = {"coffre": K_COFFRE, "nasse": K_NASSE, "foreuse": K_FOREUSE, "fusionneur": K_FUSION, "passerelle": K_PASSERELLE}.get(
+		b.type, K_RECETTE if def.has("recettes") else K_AUTRE)
 	b["_dort"] = false
 	var g := sorte_gisement(b.c)
 	b["_produit"] = Donnees.GISEMENTS.get(g, "")
@@ -499,7 +557,7 @@ func _lien(f: Dictionary) -> void:
 		if AVEC_SORTIE.has(v.type) and devant(v) == f.c:
 			choix = d
 			break
-		if v.type == "repartiteur":
+		if v.type == "repartiteur" or v.type == "passerelle":
 			choix = d
 			break
 	f.entree_dir = choix if choix >= 0 else arriere
@@ -552,6 +610,12 @@ func _machine(b: Dictionary) -> void:
 		if id != 0 and _donner_a(b.c, batiments[id], b.dir, sortie_b[0]):
 			sortie_b.pop_front()
 	var k: int = b._k
+	if k == K_FUSION:
+		b.etat = "marche" if not sortie_b.is_empty() else "attend"
+		return
+	if k == K_PASSERELLE:
+		_passerelle(b)
+		return
 	if k == K_COFFRE:
 		b.etat = "plein" if sortie_b.size() >= COFFRE_MAX else ("vide" if sortie_b.is_empty() else "marche")
 		return
@@ -619,12 +683,13 @@ func _peut_faire(b: Dictionary, r: String) -> bool:
 func duree(b: Dictionary) -> float:
 	match b.type:
 		"foreuse":
+			var p := float(Donnees.PURETES[purete_de(b.c)].vitesse)
 			if sorte_gisement(b.c) == 4:
-				return 2.0
+				return 2.0 / p
 			var base := 2.5 if sorte_gisement(b.c) == 2 else 2.0
-			return base * (0.5 if h(b.c) == 0 else 1.0)
+			return base * (0.5 if h(b.c) == 0 else 1.0) / p
 		"nasse":
-			return 1.5
+			return 1.5 / float(Donnees.PURETES[purete_de(b.c)].vitesse)
 	if b.recette != "":
 		return Donnees.RECETTES[b.recette].duree
 	return 1.0
@@ -663,6 +728,20 @@ func _donner_a(de: Vector2i, v: Dictionary, d: int, t: String) -> bool:
 	return false
 
 
+## La passerelle : chaque voie pousse son premier objet tout droit, vers la case d'en face.
+func _passerelle(b: Dictionary) -> void:
+	var voies: Array = b.voies
+	var bouge := false
+	for d in 4:
+		var v: Array = voies[d]
+		if v.is_empty():
+			continue
+		if _donner(b.c, b.c + DIRS[d], d, v[0]):
+			v.pop_front()
+			bouge = true
+	b.etat = "marche" if bouge else ("attend" if voies.all(func(v): return v.is_empty()) else "bloque")
+
+
 ## Le répartiteur donne chacun son tour aux trois côtés d'où l'objet n'est pas venu.
 func _repartir(b: Dictionary) -> void:
 	if b.sortie.is_empty():
@@ -695,7 +774,7 @@ func positions(f: Dictionary, t: float) -> PackedFloat32Array:
 	var n := objets.size()
 	var res := PackedFloat32Array()
 	res.resize(n)
-	var av := VITESSE * PAS
+	var av := vitesse_filament(f) * PAS
 	var limite := 1.0 + ESPACE
 	var j := n - 1
 	while j >= 0:
@@ -719,7 +798,7 @@ func _planifier(f: Dictionary, au_plus_tot := 0) -> void:
 	if f.objets.is_empty():
 		return
 	var o: Dictionary = f.objets[f.objets.size() - 1]
-	var t := int(o.k) + int(ceil((1.0 - float(o.b)) / (VITESSE * PAS) - 0.0001))
+	var t := int(o.k) + int(ceil((1.0 - float(o.b)) / (vitesse_filament(f) * PAS) - 0.0001))
 	t = maxi(t, maxi(au_plus_tot, _tic + 1))
 	f["_ech"] = t
 	if _echeances.has(t):
@@ -735,11 +814,11 @@ func _filaments_du_pas() -> void:
 		return
 	_echeances.erase(_tic)
 	liste.sort()
-	var av := VITESSE * PAS
 	for id in liste:
 		var f: Dictionary = batiments.get(id, {})
 		if f.is_empty() or int(f.get("_ech", -1)) != _tic or f.objets.is_empty():
 			continue
+		var av := vitesse_filament(f) * PAS
 		var objets: Array = f.objets
 		var der := objets.size() - 1
 		var o: Dictionary = objets[der]
@@ -763,7 +842,7 @@ func _transferer(f: Dictionary, o: Dictionary, reste: float) -> bool:
 	if v.type == "filament":
 		if v.dir == posmod(f.dir + 2, 4):
 			return false
-		var p := minf(reste, _place_entree(v) - ESPACE)
+		var p := minf(minf(reste, vitesse_filament(v) * PAS), _place_entree(v) - ESPACE)
 		if p < 0.0:
 			return false
 		var vide: bool = v.objets.is_empty()
@@ -799,6 +878,25 @@ func accepte(b: Dictionary, t: String, depuis: Vector2i) -> bool:
 			return int(phase_demande().get(t, 0)) > int(phase_livre.get(t, 0))
 		"repartiteur":
 			return b.sortie.size() < REPARTITEUR_MAX
+		"passerelle":
+			var d := DIRS.find(depuis - b.c)
+			return d >= 0 and b.voies[posmod(d + 2, 4)].size() < PASSERELLE_MAX
+		"fusionneur":
+			# Chacun son tour : le côté qui vient de donner attend si un autre côté attend aussi.
+			var cote := DIRS.find(depuis - b.c)
+			if cote < 0 or devant(b) == depuis:
+				return false
+			var attente: Dictionary = b.get("_attente", {})
+			b["_attente"] = attente
+			if b.sortie.size() >= FUSION_MAX:
+				attente[cote] = _tic
+				return false
+			if cote == int(b.get("_dernier", -1)):
+				for autre in attente:
+					if autre != cote and _tic - int(attente[autre]) <= 2:
+						attente[cote] = _tic
+						return false
+			return true
 		"coffre":
 			return devant(b) != depuis and b.sortie.size() < COFFRE_MAX
 		"quai":
@@ -825,6 +923,13 @@ func _livrer(b: Dictionary, t: String, depuis: Vector2i) -> void:
 		"repartiteur":
 			b.sortie.append(t)
 			b.depuis.append(depuis)
+		"fusionneur":
+			b.sortie.append(t)
+			var cote := DIRS.find(depuis - b.c)
+			b["_dernier"] = cote
+			b.get("_attente", {}).erase(cote)
+		"passerelle":
+			b.voies[posmod(DIRS.find(depuis - b.c) + 2, 4)].append(t)
 		_:
 			b.entree[t] = int(b.entree.get(t, 0)) + 1
 			b._dort = false
@@ -929,6 +1034,10 @@ func avancement_objectif() -> Vector2i:
 		fait = jalons.size()
 	elif o.has("jalon"):
 		fait = 1 if jalons.has(o.jalon) else 0
+	elif o.has("pur"):
+		for b in batiments.values():
+			if (b.type == "foreuse" or b.type == "nasse") and purete_de(b.c) == 3:
+				fait += 1
 	elif o.has("phase"):
 		# Les pièces apportées pour la phase demandée (toutes, si elle est déjà terminée).
 		var dem := phase_demande(int(o.phase) - 1)
@@ -1126,6 +1235,7 @@ const FORMAT := 2
 func vers_dict() -> Dictionary:
 	var bats := []
 	var fils := []
+	var nivs := []
 	var objs := []
 	var ids := batiments.keys()
 	ids.sort()
@@ -1133,6 +1243,8 @@ func vers_dict() -> Dictionary:
 		var b: Dictionary = batiments[id]
 		if b.type == "filament":
 			fils.append_array([b.id, b.c.x, b.c.y, b.dir])
+			if int(b.get("niv", 1)) > 1:
+				nivs.append_array([b.id, int(b.niv)])
 			if not b.objets.is_empty():
 				var pos := positions(b, _tic)
 				for j in pos.size():
@@ -1159,6 +1271,8 @@ func vers_dict() -> Dictionary:
 			plus["t"] = b.tour
 		if String(b.get("dest", "")) != "":
 			plus["q"] = b.dest
+		if b.type == "passerelle" and not b.voies.all(func(v): return v.is_empty()):
+			plus["v"] = b.voies
 		if not plus.is_empty():
 			e.append(plus)
 		bats.append(e)
@@ -1166,7 +1280,7 @@ func vers_dict() -> Dictionary:
 		"version": FORMAT, "monde": monde, "temps": temps, "stock": stock, "livres": livres, "reserve": reserve,
 		"debloque": debloque, "energie": energie, "objectif": objectif, "debit": debit,
 		"cycle_livres": _cycle_livres, "cycle_debut": _cycle_debut, "prochain_id": prochain_id, "fenetre": FENETRE,
-		"batiments": bats, "filaments": fils, "objets": objs,
+		"batiments": bats, "filaments": fils, "niveaux": nivs, "objets": objs,
 	}
 	if monde == "chantier":
 		d["jalons"] = jalons
@@ -1184,7 +1298,7 @@ static func _nouveau(id: int, type: String, c: Vector2i, dir: int) -> Dictionary
 	return {
 		"id": id, "type": type, "c": c, "dir": posmod(dir, 4), "entree": {}, "sortie": [], "depuis": [],
 		"progres": 0.0, "en_cours": false, "recette": "", "etat": "", "objets": [], "tour": 0,
-		"entree_dir": posmod(dir + 2, 4), "dest": "",
+		"entree_dir": posmod(dir + 2, 4), "dest": "", "niv": 1, "voies": [[], [], [], []] if type == "passerelle" else [],
 	}
 
 
@@ -1260,6 +1374,11 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 			var b := _nouveau(int(f[i]), "filament", Vector2i(int(f[i + 1]), int(f[i + 2])), int(f[i + 3]))
 			s.batiments[b.id] = b
 			s.cases[b.c] = b.id
+		var nv: Array = d.get("niveaux", [])
+		for i in range(0, nv.size() - 1, 2):
+			var fb: Dictionary = s.batiments.get(int(nv[i]), {})
+			if not fb.is_empty() and fb.type == "filament":
+				fb["niv"] = clampi(int(nv[i + 1]), 1, 3)
 		for o in d.get("objets", []):
 			var fb: Dictionary = s.batiments.get(int(o[0]), {})
 			if not fb.is_empty() and fb.type == "filament":
@@ -1318,4 +1437,8 @@ static func _lire_v2(e) -> Dictionary:
 	b.recette = String(plus.get("r", ""))
 	b.tour = int(plus.get("t", 0))
 	b.dest = String(plus.get("q", ""))
+	var vo: Array = plus.get("v", [])
+	if b.type == "passerelle" and vo.size() == 4:
+		for d in 4:
+			b.voies[d] = Array(vo[d]).map(func(t): return String(t))
 	return b

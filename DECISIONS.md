@@ -79,3 +79,13 @@
 - **Jalons payés avec le stock du Cœur** (comme le HUB de Satisfactory) ; **phases du Grand Phare livrées par
   filaments** (comme l'ascenseur spatial). Les phases 2 à 8 sont nommées mais arrivent aux lots suivants.
 - **Format de sauvegarde 2** (compact) ; le format 1 se lit toujours. Le serveur accepte les deux.
+- **27/12/2026, grand chantier lot 2** (validé : « Ok pour le lot 2, continue »).
+- **Améliorer une ligne = la retracer** avec l'outil filament, sans outil de plus : le filament posé est toujours
+  le meilleur débloqué ; repasser sur une ligne plus lente du même sens l'améliore et garde les objets en route.
+- **La passerelle est un croisement sur une case** (ce qui entre d'un côté ressort en face), pas un vrai étage :
+  les filaments montent déjà les marches de la grotte, et empiler des étages demanderait de refaire la grille, les
+  collisions et la mini-carte. Le vrai empilement reste possible plus tard, si les usines en ont besoin.
+- **Pureté fixée par amas** dans la carte (hasard à part, carte inchangée) : pauvre près du phare, pur au loin ;
+  la grotte aux marées d'origine reste toute « normale ».
+- **Fusionneur équitable** : chaque côté donne à son tour ; un côté seul passe à pleine vitesse.
+- Les phases 4 à 8 et leurs paliers arrivent aux lots suivants (liquides, digues et écluses au lot 3).

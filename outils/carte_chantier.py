@@ -144,6 +144,38 @@ for b in range(2):
 grille[CY][CX - 6] = 'H'
 
 lignes = [''.join(r) for r in grille]
+
+# La pureté de chaque amas de gisement (1 pauvre, 2 normal, 3 pur) : pauvre près du phare, pur loin.
+# Tirée avec son propre hasard, après la carte : la carte reste la même qu'au lot 1.
+rp = random.Random(GRAINE + 99)
+purete = [['.'] * L for _ in range(H)]
+for y in range(H):
+    for x in range(L):
+        ch = grille[y][x]
+        if ch not in 'cCfFnk' or purete[y][x] != '.':
+            continue
+        sorte = ch.lower()
+        amas = [(x, y)]
+        pile = [(x, y)]
+        purete[y][x] = '?'
+        while pile:
+            a, b = pile.pop()
+            for u, v in voisins(a, b):
+                if grille[v][u].lower() == sorte and purete[v][u] == '.':
+                    purete[v][u] = '?'
+                    amas.append((u, v))
+                    pile.append((u, v))
+        d = dist(x, y)
+        t = rp.random()
+        if d < 18:
+            q = '1' if t < 0.6 else '2'
+        elif d < 35:
+            q = '1' if t < 0.2 else ('2' if t < 0.85 else '3')
+        else:
+            q = '2' if t < 0.55 else '3'
+        for a, b in amas:
+            purete[b][a] = q
+lignes_purete = [''.join(r).replace('?', '.') for r in purete]
 compte = {k: sum(l.count(k) for l in lignes) for k in '0123cCfFnpk~#'}
 dest = os.path.join(os.path.dirname(__file__), '..', 'scripts', 'carte_chantier.gd')
 with open(dest, 'w') as f:
@@ -151,6 +183,10 @@ with open(dest, 'w') as f:
     f.write('class_name CarteChantier\nextends RefCounted\n\nconst CARTE := [\n')
     for l in lignes:
         f.write('\t"%s",\n' % l)
+    f.write(']\n\n## La pureté des gisements : 1 pauvre (2 fois plus lent), 2 normal, 3 pur (2 fois plus rapide).\nconst PURETE := [\n')
+    for l in lignes_purete:
+        f.write('\t"%s",\n' % l)
     f.write(']\n')
+print('pureté', {k: sum(l.count(k) for l in lignes_purete) for k in '123'})
 print(compte, 'ouvert', sum(compte[k] for k in compte if k != '#'))
 print('\n'.join(lignes))

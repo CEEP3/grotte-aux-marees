@@ -386,11 +386,31 @@ static func demo_chantier(s: Simulation) -> void:
 				gisements.append(c)
 	gisements.sort_custom(func(a, b): return Vector2(a - coeur).length() < Vector2(b - coeur).length())
 	var faites := 0
+	# Lot 2 : la phase 1 est faite, le palier 2 commencé ; les lignes en Mk1, Mk2 et Mk3.
+	s.phase = 1
+	s.stock.plaque = 300
+	s.stock.circuit = 100
+	s.stock.fil = 300
+	s.acheter_jalon("construction")
+	s.acheter_jalon("filaments2")
+	s.debloque.append("filament3")
 	for g in gisements:
 		if faites >= 5:
 			break
+		var avant := s.batiments.keys()
 		if _chaine(s, g, coeur):
+			for id in s.batiments.keys():
+				if not avant.has(id) and s.batiments[id].type == "filament":
+					s.ameliorer(id, 1 + faites % 3)
 			faites += 1
+	# Les nouvelles machines, posées près du Cœur pour qu'on les voie.
+	var poses := 0
+	for r in range(3, 9):
+		for d in Simulation.DIRS:
+			var c: Vector2i = coeur + d * r + Vector2i(d.y, d.x) * 2
+			if poses < 3 and s.peut_placer("four", c) == "":
+				s._ajouter(["constructeur", "fusionneur", "passerelle"][poses], c, 0)
+				poses += 1
 	# Des moulins sur les cases basses les plus proches du Cœur.
 	var basses := []
 	for y in s.haut:
@@ -401,8 +421,9 @@ static func demo_chantier(s: Simulation) -> void:
 	basses.sort_custom(func(a, b): return Vector2(a - coeur).length() < Vector2(b - coeur).length())
 	for i in mini(5, basses.size()):
 		s.placer("moulin", basses[i], 0)
-	s.phase_livre = {"plaque": 62, "fil": 140, "circuit": 8}
-	s.objectif = 8
+	s.phase_livre = {"poutre": 46, "circuit": 12}
+	s.objectif = Donnees.OBJECTIFS_CHANTIER.find_custom(func(o): return o.get("livrer", "") == "poutre")
+	s.evenements.clear()
 
 
 ## Une foreuse sur le gisement g, puis un chemin de filaments jusqu'au Cœur avec un four au milieu.

@@ -17,6 +17,9 @@ const OBJETS := {
 	"corail": {"nom": "Corail-lumière", "couleur": Color(1.0, 0.45, 0.6)},
 	"verre": {"nom": "Verre de mer", "couleur": Color(0.55, 1.0, 0.85)},
 	"miroir": {"nom": "Miroirs au phare", "couleur": Color(0.95, 0.97, 1.0)},
+	"poutre": {"nom": "Poutres de fer", "couleur": Color(0.5, 0.56, 0.66)},
+	"rotor": {"nom": "Rotors", "couleur": Color(0.85, 0.7, 0.4)},
+	"cadre": {"nom": "Cadres de nacre", "couleur": Color(0.95, 0.8, 0.95)},
 }
 
 ## Les objets montrés dès le début dans le stock (les autres apparaissent quand on les découvre).
@@ -60,8 +63,8 @@ const BATIMENTS := {
 	},
 	"assembleur": {
 		"nom": "Assembleur", "court": "Assembleur", "touche": 8, "cout": {"lingot": 10, "plaque": 10}, "energie": 2.0,
-		"recettes": ["miroir", "lanterne", "circuit", "lentille"], "verrou": "assembleur",
-		"aide": "Assemble deux sortes d'objets : circuits (plaque + fils), lentilles (nacre + lingot), lanternes (circuits + lentille), miroirs (verres + lanterne).",
+		"recettes": ["miroir", "lanterne", "rotor", "cadre", "circuit", "lentille"], "verrou": "assembleur",
+		"aide": "Assemble deux sortes d'objets : circuits (plaque + fils), lentilles (nacre + lingot), lanternes (circuits + lentille), miroirs (verres + lanterne), rotors (poutres + fils), cadres (poutre + nacres).",
 	},
 	"nasse": {
 		"nom": "Nasse à nacre", "court": "Nasse", "touche": 9, "cout": {"plaque": 6, "fil": 6}, "energie": 0.5,
@@ -71,6 +74,19 @@ const BATIMENTS := {
 	"quai": {
 		"nom": "Quai des colis", "court": "Quai", "touche": 0, "cout": {"lingot": 20, "fil": 10}, "verrou": "quai",
 		"aide": "Tout ce qui arrive ici part chez l'ami choisi (clic sur le quai). Il faut être connecté au compte du studio.",
+	},
+	"constructeur": {
+		"nom": "Constructeur", "court": "Constructeur", "touche": "G", "cout": {"lingot": 15, "plaque": 10}, "energie": 1.5,
+		"recettes": ["poutre"], "verrou": "constructeur",
+		"aide": "Presse deux plaques de fer en une poutre. Les poutres servent au Grand Phare, aux rotors et aux cadres.",
+	},
+	"fusionneur": {
+		"nom": "Fusionneur", "court": "Fusionneur", "touche": "B", "cout": {"lingot": 4, "plaque": 4}, "verrou": "fusionneur",
+		"aide": "Réunit jusqu'à trois filaments en un seul, chacun son tour, vers l'avant. L'inverse du répartiteur.",
+	},
+	"passerelle": {
+		"nom": "Passerelle", "court": "Passerelle", "touche": "N", "cout": {"lingot": 4, "plaque": 2}, "verrou": "passerelle",
+		"aide": "Deux filaments s'y croisent sans se mélanger : ce qui entre d'un côté ressort tout droit de l'autre.",
 	},
 	"phare": {
 		"nom": "Phare englouti", "court": "Phare", "cout": {},
@@ -86,8 +102,29 @@ const BATIMENTS := {
 	},
 }
 
+## Le nom de la touche d'un bâtiment (« 4 », « G »…) et son code clavier (position physique).
+static func touche(t: String) -> String:
+	return str(BATIMENTS[t].get("touche", ""))
+
+
+static func code_touche(t: String) -> Key:
+	var k = BATIMENTS[t].get("touche", -1)
+	if k is int:
+		return KEY_0 + k if k >= 0 else KEY_NONE
+	return OS.find_keycode_from_string(String(k))
+
+
 ## Ordre de la barre d'outils.
 const OUTILS := ["filament", "foreuse", "four", "bobineuse", "moulin", "coffre", "repartiteur", "assembleur", "nasse", "quai"]
+## Les outils en plus du Grand chantier.
+const OUTILS_CHANTIER := ["constructeur", "fusionneur", "passerelle"]
+
+## Les niveaux de filament (Grand chantier) : vitesse ×1, ×2, ×3, et la clé qui les débloque.
+const FILAMENTS := [{"nom": "Mk1", "vitesse": 1.0, "cle": ""}, {"nom": "Mk2", "vitesse": 2.0, "cle": "filament2"},
+	{"nom": "Mk3", "vitesse": 3.0, "cle": "filament3"}]
+
+## La pureté d'un gisement (Grand chantier) : ce qu'elle fait à la vitesse des foreuses et des nasses.
+const PURETES := {1: {"nom": "pauvre", "vitesse": 0.5}, 2: {"nom": "normal", "vitesse": 1.0}, 3: {"nom": "pur", "vitesse": 2.0}}
 
 const RECETTES := {
 	"lingot": {"entree": {"cuivre": 1}, "sortie": {"lingot": 1}, "duree": 2.0},
@@ -98,6 +135,9 @@ const RECETTES := {
 	"lanterne": {"entree": {"circuit": 2, "lentille": 1}, "sortie": {"lanterne": 1}, "duree": 8.0},
 	"verre": {"entree": {"corail": 1}, "sortie": {"verre": 1}, "duree": 3.0},
 	"miroir": {"entree": {"verre": 2, "lanterne": 1}, "sortie": {"miroir": 1}, "duree": 10.0},
+	"poutre": {"entree": {"plaque": 2}, "sortie": {"poutre": 1}, "duree": 4.0},
+	"rotor": {"entree": {"poutre": 2, "fil": 6}, "sortie": {"rotor": 1}, "duree": 10.0},
+	"cadre": {"entree": {"poutre": 1, "nacre": 3}, "sortie": {"cadre": 1}, "duree": 8.0},
 }
 
 ## Bâtiments offerts au départ (en réserve). Démolir un bâtiment le remet en réserve.
@@ -110,9 +150,11 @@ const RESERVE_CHANTIER := {"foreuse": 3, "four": 2, "moulin": 2, "coffre": 1}
 ## Les phases 2 à 8 (sans « demande ») arrivent avec les prochains lots.
 const PHASES := [
 	{"nom": "Les fondations", "demande": {"plaque": 150, "fil": 300, "circuit": 40},
-		"bravo": "Les fondations du Grand Phare sont posées : phase 1 sur 8 terminée ! La suite arrive dans les prochaines mises à jour."},
-	{"nom": "La tour de pierre"},
-	{"nom": "L'escalier de nacre"},
+		"bravo": "Les fondations du Grand Phare sont posées : phase 1 sur 8 terminée ! Le palier 2 s'ouvre au Socle (J)."},
+	{"nom": "La tour de pierre", "demande": {"poutre": 200, "circuit": 100, "rotor": 30},
+		"bravo": "La tour de pierre s'élève : phase 2 sur 8 terminée ! Le palier 3 s'ouvre au Socle (J)."},
+	{"nom": "L'escalier de nacre", "demande": {"cadre": 150, "rotor": 100, "poutre": 300, "lanterne": 40},
+		"bravo": "L'escalier de nacre monte jusqu'à la lanterne : phase 3 sur 8 terminée ! La suite arrive dans les prochaines mises à jour."},
 	{"nom": "La salle des machines"},
 	{"nom": "La chambre des lentilles"},
 	{"nom": "Le mécanisme d'horlogerie"},
@@ -139,6 +181,28 @@ const JALONS := [
 		"texte": "La nasse à nacre (touche 9), sur les bancs de nacre près de la mer."},
 	{"id": "colis", "palier": 1, "nom": "Colis entre amis", "cout": {"lingot": 60, "fil": 30}, "debloque": ["quai"],
 		"texte": "Le quai des colis (touche 0)."},
+	{"id": "construction", "palier": 2, "nom": "Construction", "cout": {"plaque": 80, "circuit": 20}, "debloque": ["constructeur"],
+		"reserve": {"constructeur": 2}, "texte": "Le constructeur (touche G) presse les plaques en poutres. 2 offerts."},
+	{"id": "filaments2", "palier": 2, "nom": "Filaments Mk2", "cout": {"fil": 150, "plaque": 50}, "debloque": ["filament2"],
+		"texte": "Des filaments 2 fois plus rapides. Retrace une ligne pour l'améliorer."},
+	{"id": "fusion", "palier": 2, "nom": "Fusion", "cout": {"plaque": 40, "circuit": 15}, "debloque": ["fusionneur"],
+		"texte": "Le fusionneur (touche B) réunit plusieurs filaments en un."},
+	{"id": "passerelles", "palier": 2, "nom": "Passerelles", "cout": {"plaque": 60, "fil": 60}, "debloque": ["passerelle"],
+		"texte": "La passerelle (touche N) : deux filaments se croisent sans se mélanger."},
+	{"id": "entrepots", "palier": 2, "nom": "Entrepôts", "cout": {"plaque": 100, "lingot": 100}, "reserve": {"coffre": 6},
+		"energie_max": 500.0, "texte": "6 coffres offerts et 500 d'énergie de réserve en plus."},
+	{"id": "forage", "palier": 2, "nom": "Forage profond", "cout": {"circuit": 30, "plaque": 60}, "reserve": {"foreuse": 6},
+		"texte": "6 foreuses offertes : de quoi exploiter les gisements purs, loin du phare."},
+	{"id": "filaments3", "palier": 3, "nom": "Filaments Mk3", "cout": {"poutre": 80, "circuit": 60}, "debloque": ["filament3"],
+		"texte": "Des filaments 3 fois plus rapides."},
+	{"id": "usines", "palier": 3, "nom": "Usines", "cout": {"poutre": 60, "plaque": 100}, "reserve": {"four": 6, "constructeur": 4},
+		"texte": "6 fours et 4 constructeurs offerts."},
+	{"id": "ateliers", "palier": 3, "nom": "Ateliers", "cout": {"rotor": 10, "poutre": 50}, "reserve": {"assembleur": 4, "bobineuse": 4},
+		"texte": "4 assembleurs et 4 bobineuses offerts."},
+	{"id": "lagune", "palier": 3, "nom": "Pêche en lagune", "cout": {"poutre": 40, "circuit": 30}, "reserve": {"nasse": 6},
+		"texte": "6 nasses offertes, pour la nacre des cadres."},
+	{"id": "grandes_marees", "palier": 3, "nom": "Grandes roues de marée", "cout": {"rotor": 20, "circuit": 50},
+		"reserve": {"moulin": 8}, "energie_max": 800.0, "texte": "8 moulins offerts et 800 d'énergie de réserve en plus."},
 ]
 
 ## Grand chantier : les premiers pas, puis le grand but.
@@ -153,6 +217,14 @@ const OBJECTIFS_CHANTIER := [
 	{"texte": "Débloque l'assembleur au Socle (jalon « Assemblage »)", "jalon": "assemblage", "nombre": 1},
 	{"texte": "Assemble des circuits (1 plaque + 3 fils) et livres-en 10", "livrer": "circuit", "nombre": 10},
 	{"texte": "Grand Phare, phase 1 : apporte-lui ses pièces avec des filaments (touche J pour la liste)", "phase": 1, "nombre": 1},
+	{"texte": "Palier 2 : débloque le constructeur au Socle (jalon « Construction »)", "jalon": "construction", "nombre": 1},
+	{"texte": "Presse des plaques en poutres de fer (constructeur, touche G) et livres-en 20", "livrer": "poutre", "nombre": 20},
+	{"texte": "Les gisements purs vont 2 fois plus vite : trouve-en un et pose une foreuse dessus", "pur": true, "nombre": 1,
+		"bravo": "Un gisement pur ! Regarde la pureté dans la bulle d'un gisement : pauvre, normal ou pur."},
+	{"texte": "Assemble des rotors (2 poutres + 6 fils) et livres-en 10", "livrer": "rotor", "nombre": 10},
+	{"texte": "Grand Phare, phase 2 : la tour de pierre (touche J pour la liste)", "phase": 2, "nombre": 1},
+	{"texte": "Assemble des cadres de nacre (1 poutre + 3 nacres) et livres-en 10", "livrer": "cadre", "nombre": 10},
+	{"texte": "Grand Phare, phase 3 : l'escalier de nacre (touche J pour la liste)", "phase": 3, "nombre": 1},
 ]
 
 ## debloque : une clé ou une liste de clés (bâtiments verrouillés, « galerie2 », « galerie3 »).

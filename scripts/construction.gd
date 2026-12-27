@@ -90,7 +90,7 @@ func choisir(o: String) -> void:
 ## À la première personne, la molette fait défiler les outils débloqués (comme une barre d'objets).
 func _outil_suivant(sens: int) -> void:
 	var liste: Array = [""]
-	for t in Donnees.OUTILS:
+	for t in sim.outils():
 		if not sim.verrouille(t):
 			liste.append(t)
 	var i := liste.find(outil)
@@ -116,8 +116,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if k.ctrl_pressed:
 			return
-		for t in Donnees.OUTILS:
-			if k.physical_keycode == KEY_0 + int(Donnees.BATIMENTS[t].touche):
+		for t in sim.outils():
+			if k.physical_keycode == Donnees.code_touche(t):
 				choisir(t)
 				get_viewport().set_input_as_handled()
 				return
@@ -420,6 +420,11 @@ func _poser_trace() -> void:
 		var avant := sim.a(e.c)
 		if not avant.is_empty():
 			if avant.dir == e.dir:
+				# Même sens : retracer une ligne l'améliore au meilleur niveau débloqué.
+				var niv_avant := int(avant.get("niv", 1))
+				if avant.type == "filament" and niv_avant < sim.niveau_filament():
+					sim.ameliorer(avant.id, sim.niveau_filament())
+					etapes.append({"op": "niveau", "c": e.c, "niv": niv_avant})
 				continue
 			etapes.append({"op": "retrait", "type": "filament", "c": e.c, "dir": avant.dir})
 			sim.retirer(avant.id)
@@ -466,7 +471,11 @@ func annuler() -> void:
 	var rate := false
 	for i in range(etapes.size() - 1, -1, -1):
 		var e: Dictionary = etapes[i]
-		if e.op == "pose":
+		if e.op == "niveau":
+			var f := sim.a(e.c)
+			if not f.is_empty() and f.type == "filament":
+				sim.ameliorer(f.id, int(e.niv))
+		elif e.op == "pose":
 			var b := sim.a(e.c)
 			if not b.is_empty() and b.type == e.type:
 				sim.retirer(b.id)
@@ -492,14 +501,18 @@ func info_survol() -> String:
 		if outil != "" and outil != "demolir" and outil != "filament":
 			var r := sim.peut_placer(outil, survol)
 			return r
+		var pur := ""
+		if sim.monde == "chantier" and sim.sorte_gisement(survol) > 0:
+			pur = "\nPureté : %s (foreuse %s)" % [Donnees.PURETES[sim.purete_de(survol)].nom,
+				{1: "2 fois plus lente", 2: "à vitesse normale", 3: "2 fois plus rapide"}[sim.purete_de(survol)]]
 		match sim.sorte_gisement(survol):
 			1, 2:
 				var nom := "cuivre" if sim.sorte_gisement(survol) == 1 else "fer"
-				return "Gisement de %s %s" % [nom, "bas : riche, mais noyé à marée haute" if sim.h(survol) == 0 else "haut : lent, mais à l'abri"]
+				return "Gisement de %s %s" % [nom, "bas : riche, mais noyé à marée haute" if sim.h(survol) == 0 else "haut : lent, mais à l'abri"] + pur
 			3:
-				return "Banc de nacre : pour une nasse, qui ne pêche qu'à marée haute"
+				return "Banc de nacre : pour une nasse, qui ne pêche qu'à marée haute" + pur
 			4:
-				return "Corail-lumière : pour une foreuse. Il ne découvre qu'aux grandes marées (une sur trois)"
+				return "Corail-lumière : pour une foreuse. Il ne découvre qu'aux grandes marées (une sur trois)" + pur
 		if sim.est_profond(survol):
 			return "Fond du phare : ne découvre qu'aux grandes marées" if sim.noyee(survol) else "Fond du phare : à sec, c'est la grande marée !"
 		if sim.h(survol) == 0:
@@ -510,6 +523,17 @@ func info_survol() -> String:
 	match b.type:
 		"filament":
 			lignes.append("%d objet(s) en route" % b.objets.size())
+			if sim.monde == "chantier":
+				var niv := int(b.get("niv", 1))
+				lignes.append("Filament %s (vitesse ×%d)%s" % [Donnees.FILAMENTS[niv - 1].nom, niv,
+					"\nRetrace-le pour l'améliorer en %s" % Donnees.FILAMENTS[sim.niveau_filament() - 1].nom if sim.niveau_filament() > niv else ""])
+		"fusionneur":
+			lignes.append("%d objet(s) à faire passer" % b.sortie.size())
+		"passerelle":
+			var n := 0
+			for v in b.voies:
+				n += v.size()
+			lignes.append("%d objet(s) sur la passerelle" % n)
 		"coeur":
 			lignes.append("Reçoit tout ce qu'on lui livre, sauf les miroirs (pour le phare)")
 		"grand_phare":
@@ -539,6 +563,8 @@ func info_survol() -> String:
 				lignes.append(String(b.colis_msg))
 		_:
 			lignes.append(etat_texte(b.etat))
+			if sim.monde == "chantier" and (b.type == "foreuse" or b.type == "nasse"):
+				lignes.append("Gisement %s : un objet toutes les %.1f s" % [Donnees.PURETES[sim.purete_de(b.c)].nom, sim.duree(b)])
 			if b.en_cours and b.recette != "":
 				lignes.append("Fabrique : %s (%d %%)" % [String(Donnees.OBJETS[Donnees.RECETTES[b.recette].sortie.keys()[0]].nom).to_lower(), int(float(b.progres) * 100.0)])
 			var attente: Array[String] = []
