@@ -3,7 +3,7 @@
 // - Les colis : on n'envoie qu'à un ami qui nous a ajouté aussi ; le destinataire les reçoit à son prochain passage.
 // Les amis sont ceux du compte joueur du studio (collection « amis », commune à tous les jeux).
 
-const VERSION = 1;
+const VERSIONS = [1, 2];         // formats de sauvegarde acceptés (2 : compact, Grand chantier)
 const MAX_PARTIE = 1500000;     // caractères JSON
 const OBJETS = ['cuivre', 'fer', 'nacre', 'lingot', 'plaque', 'fil', 'circuit', 'lentille', 'lanterne'];
 const MAX_COLIS = 500;          // objets par colis
@@ -58,7 +58,7 @@ const F = {
   sauver(e, app, b) {
     const a = joueur(e, 'Connecte-toi pour sauvegarder en ligne.');
     const p = b.partie;
-    if (!p || typeof p !== 'object' || Array.isArray(p) || p.version !== VERSION || !Array.isArray(p.batiments)) {
+    if (!p || typeof p !== 'object' || Array.isArray(p) || !VERSIONS.includes(p.version) || !Array.isArray(p.batiments)) {
       throw new ErreurJeu('Partie illisible.');
     }
     if (JSON.stringify(p).length > MAX_PARTIE) throw new ErreurJeu('Partie trop grande.');

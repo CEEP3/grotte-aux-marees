@@ -6,6 +6,7 @@ signal message(texte: String)
 signal outil_change(outil: String)
 signal son(nom: String)
 signal quai_clique(id: int)
+signal socle_clique
 
 const MAX_ANNULER := 60
 
@@ -143,6 +144,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if outil == "" and sim.a(survol).get("type", "") == "quai":
 					quai_clique.emit(int(sim.a(survol).id))
 					_appuye = false
+				elif outil == "" and sim.a(survol).get("type", "") == "grand_phare":
+					socle_clique.emit()
+					_appuye = false
 				elif outil == "demolir":
 					_demolir_sous(survol)
 				elif outil == "coller":
@@ -198,7 +202,7 @@ func _mettre_a_jour_apercu() -> void:
 		return
 	if outil == "demolir":
 		var b := sim.a(survol)
-		_cadre.visible = not b.is_empty() and b.type != "coeur" and b.type != "phare"
+		_cadre.visible = not b.is_empty() and not Simulation.fixe(b.type)
 		if _cadre.visible:
 			_cadre.material_override = _mat_non
 			var t := sim.taille(b.type)
@@ -290,7 +294,7 @@ func _copier(a: Vector2i, b: Vector2i) -> void:
 	for y in range(r.position.y, r.end.y):
 		for x in range(r.position.x, r.end.x):
 			var bt := sim.a(Vector2i(x, y))
-			if bt.is_empty() or vus.has(bt.id) or bt.type == "coeur" or bt.type == "phare":
+			if bt.is_empty() or vus.has(bt.id) or Simulation.fixe(bt.type):
 				continue
 			vus[bt.id] = true
 			liste.append({"type": bt.type, "d": bt.c - r.position, "dir": bt.dir})
@@ -439,8 +443,8 @@ func _demolir_sous(c: Vector2i) -> void:
 	var b := sim.a(c)
 	if b.is_empty():
 		return
-	if b.type == "coeur" or b.type == "phare":
-		message.emit("Le %s ne se démolit pas" % ("Cœur de la grotte" if b.type == "coeur" else "Phare englouti"))
+	if Simulation.fixe(b.type):
+		message.emit("Le %s ne se démolit pas" % String(Donnees.BATIMENTS[b.type].nom))
 		son.emit("refus")
 		return
 	_demolis.append({"op": "retrait", "type": b.type, "c": b.c, "dir": b.dir})
@@ -508,6 +512,12 @@ func info_survol() -> String:
 			lignes.append("%d objet(s) en route" % b.objets.size())
 		"coeur":
 			lignes.append("Reçoit tout ce qu'on lui livre, sauf les miroirs (pour le phare)")
+		"grand_phare":
+			var dem := sim.phase_demande()
+			lignes.append("Phase %d sur %d" % [mini(sim.phase + 1, Donnees.PHASES.size()), Donnees.PHASES.size()])
+			for t in dem:
+				lignes.append("%s : %d / %d" % [Donnees.OBJETS[t].nom, int(sim.phase_livre.get(t, 0)), int(dem[t])])
+			lignes.append("Clic (sans outil) ou J : le Socle et ses jalons")
 		"phare":
 			var et := sim.etape_phare()
 			var nb := int(sim.livres.get("miroir", 0))

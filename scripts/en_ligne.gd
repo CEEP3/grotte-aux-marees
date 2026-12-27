@@ -493,10 +493,13 @@ func _vue_quai() -> void:
 func _vue_choix() -> void:
 	var p: Dictionary = _trouvee.get("partie", {})
 	_titre("Une partie en ligne t'attend")
-	var nb := Donnees.OBJECTIFS.size()
-	_texte("En ligne : objectif %d / %d, %d bâtiments, sauvegardée le %s." % [
-		mini(int(p.get("objectif", 0)), nb), nb, Array(p.get("batiments", [])).size(), _heure(String(_trouvee.get("quand", "")))], 16)
-	_texte("Sur cet appareil : objectif %d / %d, %d bâtiments." % [mini(sim.objectif, nb), nb, sim.batiments.size()], 16)
+	var nb_l := (Donnees.OBJECTIFS_CHANTIER if String(p.get("monde", "grotte")) == "chantier" else Donnees.OBJECTIFS).size()
+	var nb := sim.objectifs().size()
+	_texte("En ligne : %s, objectif %d / %d, %d bâtiments, sauvegardée le %s." % [
+		"Grand chantier" if String(p.get("monde", "grotte")) == "chantier" else "grotte aux marées",
+		mini(int(p.get("objectif", 0)), nb_l), nb_l, Simulation.compter_sauvegarde(p), _heure(String(_trouvee.get("quand", "")))], 16)
+	_texte("Sur cet appareil : %s, objectif %d / %d, %d bâtiments." % [
+		"Grand chantier" if sim.monde == "chantier" else "grotte aux marées", mini(sim.objectif, nb), nb, sim.batiments.size()], 16)
 	_bouton("Reprendre la partie en ligne", func():
 		var quand := String(_trouvee.get("quand", ""))
 		var partie: Dictionary = _trouvee.get("partie", {})

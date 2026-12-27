@@ -1,5 +1,18 @@
 # Journal des changements
 
+## 0.7.0 (grand chantier, lot 1 : le moteur des grandes usines et le Grand Phare)
+
+- **Le Grand chantier** : une nouvelle partie commence dans une grotte 4 fois plus grande, avec le **Grand Phare**
+  au centre, à reconstruire en 8 phases. La phase 1 (« Les fondations ») et le palier 1 sont jouables.
+- **Le Socle** (touche J, ou clic sur le Grand Phare) : les pièces de la phase en cours, et 8 **jalons** à
+  débloquer avec le stock du Cœur, dans l'ordre qu'on veut.
+- La grotte aux marées d'origine reste jouable : menu → « Recommencer : la grotte aux marées ». Les parties
+  déjà commencées ne changent pas.
+- **Les très grandes usines ne ralentissent plus** : la simulation calcule une usine de 3 000 machines et
+  10 000 filaments plus de deux fois plus vite, et une image passe de 98 à 9 ms (mesuré sur le vieux PC du serveur).
+  Poser un bâtiment dans une grande usine est instantané (avant : de plus en plus lent).
+- **Sauvegarde 6 fois plus petite** (format compact) : une très grande usine tient dans la sauvegarde en ligne.
+
 ## 0.6.0 (grand chantier, lot 0 : la première personne)
 
 - **On marche dans sa grotte**, à la première personne : ZQSD pour marcher, Maj pour courir, Espace pour sauter,

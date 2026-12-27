@@ -14,9 +14,18 @@ var alpha := 0.0           ## avancement entre deux pas de simulation, pour des 
 var _terrain: MeshInstance3D
 var _mat_terrain: ShaderMaterial
 var _eau: MeshInstance3D
-var _filaments: MeshInstance3D
 var _mat_filament: ShaderMaterial
-var _noeuds := {}          ## id → Node3D
+var _noeuds := {}          ## id → Node3D (les bâtiments fixes, et les machines proches de l'explorateur)
+## Les grandes usines : les machines sont dessinées en une fois par sorte de pièce (MultiMesh) ;
+## seules celles proches de l'explorateur deviennent de vrais modèles animés.
+const RAYON_DETAIL := 16.0
+const ZONE := 16           ## les filaments sont dessinés par zones de 16 × 16 cases
+var _cuits := {}           ## type → {pieces: [[MultiMeshInstance3D, Transform3D local]], ids: [], pos: {id → n°}}
+var _proches := {}         ## id → vrai : machines dessinées en modèle animé
+var _foyer := Vector2(-999, -999)
+var _zones_fil := {}       ## zone → MeshInstance3D
+var _fil_zone := {}        ## zone → filaments de la zone
+var _sig_fil := {}         ## zone → empreinte de ses filaments (pour ne redessiner que ce qui change)
 var _version := -1
 var _version_carte := -1
 var _decor: Node3D
@@ -46,9 +55,6 @@ func _ready() -> void:
 	_mat_filament = ShaderMaterial.new()
 	_mat_filament.shader = load("res://shaders/filament.gdshader")
 	_mat_filament.set_shader_parameter("vitesse", Simulation.VITESSE)
-	_filaments = MeshInstance3D.new()
-	_filaments.material_override = _mat_filament
-	add_child(_filaments)
 	_faire_objets()
 	_faire_spores()
 
@@ -60,6 +66,17 @@ func changer_sim(s: Simulation) -> void:
 	for id in _noeuds:
 		_noeuds[id].queue_free()
 	_noeuds.clear()
+	for z in _zones_fil:
+		_zones_fil[z].queue_free()
+	_zones_fil.clear()
+	_sig_fil.clear()
+	_fil_zone.clear()
+	for t in _cuits:
+		_cuits[t].ids = []
+		_cuits[t].pos = {}
+		for piece in _cuits[t].pieces:
+			(piece[0] as MultiMeshInstance3D).multimesh.instance_count = 0
+	_proches.clear()
 
 
 func regler_qualite(haute: bool) -> void:
@@ -643,6 +660,30 @@ static func modele(type: String) -> Node3D:
 			feu.omni_range = 6.0
 			n.add_child(feu)
 			feu.position = Vector3(0, 3.0, 0)
+		"grand_phare":
+			# Une tour en ruine dans ses échafaudages : elle monte à chaque phase terminée.
+			n.add_child(_cylindre(1.4, 1.5, 0.35, "pierre", Vector3(0, 0.17, 0), 14))
+			for k in 4:
+				var ang := k * TAU / 4.0 + PI / 4.0
+				n.add_child(_cylindre(0.06, 0.06, 3.4, "laiton_sombre", Vector3(cos(ang) * 1.25, 1.7, sin(ang) * 1.25), 6))
+			n.add_child(_cylindre(1.3, 1.3, 0.06, "laiton_sombre", Vector3(0, 1.6, 0), 14))
+			var tour := Node3D.new()
+			tour.name = "tour"
+			tour.position = Vector3(0, 0.35, 0)
+			tour.add_child(_cylindre(0.7, 1.0, 3.6, "pierre", Vector3(0, 1.8, 0), 14))
+			tour.scale = Vector3(1, 0.3, 1)
+			n.add_child(tour)
+			var lampe := _sphere(0.42, "lanterne", Vector3(0, 1.8, 0))
+			lampe.name = "lampe"
+			lampe.material_override = (mat("lanterne") as StandardMaterial3D).duplicate()
+			n.add_child(lampe)
+			var feu := OmniLight3D.new()
+			feu.name = "feu"
+			feu.light_color = Color("ffe9a8")
+			feu.light_energy = 0.6
+			feu.omni_range = 9.0
+			n.add_child(feu)
+			feu.position = Vector3(0, 2.2, 0)
 		"coeur":
 			n.add_child(_cylindre(0.85, 0.95, 0.25, "pierre", Vector3(0, 0.12, 0), 8))
 			for k in 3:
@@ -672,12 +713,14 @@ static func angle(dir: int) -> float:
 
 func _faire_noeud(b: Dictionary) -> Node3D:
 	var n := modele(b.type)
-	if b.type == "coeur" or b.type == "phare":
+	if b.type == "grand_phare":
+		n.position = Vector3(b.c.x + 1.5, y_case(b.c), b.c.y + 1.5)
+	elif b.type == "coeur" or b.type == "phare":
 		n.position = Vector3(b.c.x + 1.0, y_case(b.c), b.c.y + 1.0)
 	else:
 		n.position = centre(b.c)
 		n.rotation.y = angle(b.dir)
-	if b.type != "coeur" and b.type != "phare":
+	if not Simulation.fixe(b.type):
 		var marque := _sphere(0.09, "bloque", Vector3(0, 1.25, 0))
 		marque.name = "marque"
 		marque.visible = false
@@ -821,6 +864,7 @@ func _process(delta: float) -> void:
 		_faire_decor()
 	if sim.version != _version:
 		_synchroniser()
+	_maj_proches()
 	_eau.position.y = lerpf(_eau.position.y, sim.eau, minf(1.0, delta * 8.0))
 	_mat_terrain.set_shader_parameter("eau", sim.eau)
 	_animer(delta)
@@ -890,14 +934,187 @@ func _synchroniser() -> void:
 		if not sim.batiments.has(id):
 			_noeuds[id].queue_free()
 			_noeuds.erase(id)
-	var fils := []
+			_proches.erase(id)
+	var par_zone := {}
+	var par_type := {}
 	for id in sim.batiments:
 		var b: Dictionary = sim.batiments[id]
 		if b.type == "filament":
-			fils.append(b)
-		elif not _noeuds.has(id):
-			_noeuds[id] = _faire_noeud(b)
-	_filaments.mesh = maillage_filaments(fils)
+			var z := Vector2i(b.c.x / ZONE, b.c.y / ZONE)
+			if par_zone.has(z):
+				par_zone[z].append(b)
+			else:
+				par_zone[z] = [b]
+		elif Simulation.fixe(b.type):
+			if not _noeuds.has(id):
+				_noeuds[id] = _faire_noeud(b)
+		elif par_type.has(b.type):
+			par_type[b.type].append(b)
+		else:
+			par_type[b.type] = [b]
+	_fil_zone = par_zone
+	_filaments_par_zones(par_zone)
+	for t in _cuits.keys():
+		if not par_type.has(t) and not _cuits[t].ids.is_empty():
+			_cuire(t, [])
+	for t in par_type:
+		var liste: Array = par_type[t]
+		var avant: Array = _cuits[t].ids if _cuits.has(t) else []
+		if avant.size() != liste.size() or not _memes_ids(avant, liste):
+			_cuire(t, liste)
+	_foyer = Vector2(-999, -999)   # les machines proches sont recalculées tout de suite
+
+
+func _memes_ids(ids: Array, liste: Array) -> bool:
+	for i in liste.size():
+		if ids[i] != liste[i].id:
+			return false
+	return true
+
+
+## Les filaments : un maillage par zone, refait seulement si un filament de la zone a changé.
+func _filaments_par_zones(par_zone: Dictionary) -> void:
+	for z in _zones_fil.keys():
+		if not par_zone.has(z):
+			_zones_fil[z].queue_free()
+			_zones_fil.erase(z)
+			_sig_fil.erase(z)
+	for z in par_zone:
+		var sig := []
+		for f in par_zone[z]:
+			sig.append(f.id * 16 + f.dir * 4 + f.entree_dir)
+		var e := hash(sig)
+		if _sig_fil.get(z, 0) == e and _zones_fil.has(z):
+			continue
+		_sig_fil[z] = e
+		if not _zones_fil.has(z):
+			var mi := MeshInstance3D.new()
+			mi.material_override = _mat_filament
+			add_child(mi)
+			_zones_fil[z] = mi
+		_zones_fil[z].mesh = maillage_filaments(par_zone[z])
+
+
+## Les pièces d'un modèle (maillage, matière, place dans le modèle), pour les MultiMesh.
+func _pieces(n: Node3D, base: Transform3D, res: Array) -> void:
+	for enfant in n.get_children():
+		if not (enfant is Node3D) or enfant.name == "marque":
+			continue
+		var x := base * (enfant as Node3D).transform
+		if enfant is MeshInstance3D:
+			var mi := enfant as MeshInstance3D
+			res.append([mi.mesh, mi.material_override, x])
+		_pieces(enfant, x, res)
+
+
+## Redessine toutes les machines d'une sorte, en une fois.
+func _cuire(type: String, liste: Array) -> void:
+	if not _cuits.has(type):
+		var m := modele(type)
+		var res := []
+		_pieces(m, Transform3D.IDENTITY, res)
+		m.free()
+		var pieces := []
+		for p in res:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = p[0]
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = p[1]
+			add_child(mmi)
+			pieces.append([mmi, p[2]])
+		_cuits[type] = {"pieces": pieces, "ids": [], "pos": {}}
+	var c: Dictionary = _cuits[type]
+	c.ids = []
+	c.pos = {}
+	var bases := []
+	for i in liste.size():
+		var b: Dictionary = liste[i]
+		c.ids.append(b.id)
+		c.pos[b.id] = i
+		bases.append(_place(b) if not _proches.has(b.id) else CACHE)
+	for piece in c.pieces:
+		var mm := (piece[0] as MultiMeshInstance3D).multimesh
+		var local: Transform3D = piece[1]
+		var buf := PackedFloat32Array()
+		buf.resize(liste.size() * 12)
+		for i in liste.size():
+			var x: Transform3D = bases[i] * local
+			var k := i * 12
+			buf[k] = x.basis.x.x; buf[k + 1] = x.basis.y.x; buf[k + 2] = x.basis.z.x; buf[k + 3] = x.origin.x
+			buf[k + 4] = x.basis.x.y; buf[k + 5] = x.basis.y.y; buf[k + 6] = x.basis.z.y; buf[k + 7] = x.origin.y
+			buf[k + 8] = x.basis.x.z; buf[k + 9] = x.basis.y.z; buf[k + 10] = x.basis.z.z; buf[k + 11] = x.origin.z
+		mm.instance_count = liste.size()
+		if liste.size() > 0:
+			mm.buffer = buf
+
+
+const CACHE := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0, -50, 0))
+
+
+func _place(b: Dictionary) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, angle(b.dir)), centre(b.c))
+
+
+## Une machine passe de « dessinée avec les autres » à « modèle animé », ou l'inverse.
+func _montrer_proche(b: Dictionary, proche: bool) -> void:
+	var c: Dictionary = _cuits.get(b.type, {})
+	if c.is_empty() or not c.pos.has(b.id):
+		return
+	var i: int = c.pos[b.id]
+	var base := CACHE if proche else _place(b)
+	for piece in c.pieces:
+		(piece[0] as MultiMeshInstance3D).multimesh.set_instance_transform(i, base * piece[1] if not proche else CACHE)
+	if proche:
+		_proches[b.id] = true
+		if not _noeuds.has(b.id):
+			_noeuds[b.id] = _faire_noeud(b)
+	else:
+		_proches.erase(b.id)
+		if _noeuds.has(b.id):
+			_noeuds[b.id].queue_free()
+			_noeuds.erase(b.id)
+
+
+## Le point qu'on regarde : devant l'explorateur, ou le centre de la vue de dessus.
+func foyer() -> Vector2:
+	var cam3d := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam3d == null:
+		return Vector2(sim.larg * 0.5, sim.haut * 0.5)
+	var o := cam3d.global_position
+	var f := -cam3d.global_transform.basis.z
+	if f.y < -0.35 and o.y > 0.5:
+		var t := (o.y - 0.5) / -f.y
+		var p := o + f * t
+		return Vector2(p.x, p.z)
+	var plat := Vector2(f.x, f.z).normalized() * 5.0
+	return Vector2(o.x, o.z) + plat
+
+
+## Quand le regard s'est déplacé de 3 cases, les machines proches sont recalculées.
+func _maj_proches() -> void:
+	var fy := foyer()
+	if fy.distance_to(_foyer) < 3.0:
+		return
+	_foyer = fy
+	var r2 := RAYON_DETAIL * RAYON_DETAIL
+	var voulu := {}
+	for t in _cuits:
+		for id in _cuits[t].ids:
+			var b: Dictionary = sim.batiments.get(id, {})
+			if not b.is_empty() and (Vector2(b.c) + Vector2(0.5, 0.5)).distance_squared_to(fy) < r2:
+				voulu[id] = true
+	for id in _proches.keys():
+		if not voulu.has(id):
+			var b: Dictionary = sim.batiments.get(id, {})
+			if b.is_empty():
+				_proches.erase(id)
+			else:
+				_montrer_proche(b, false)
+	for id in voulu:
+		if not _proches.has(id):
+			_montrer_proche(sim.batiments[id], true)
 
 
 func _animer(delta: float) -> void:
@@ -952,6 +1169,20 @@ func _animer(delta: float) -> void:
 				var lm := (n.get_node("lampe") as MeshInstance3D).material_override as StandardMaterial3D
 				lm.emission_energy_multiplier = 0.3 + etape * 1.0 + sin(t * 2.0) * 0.1
 				b.progres = maxf(0.0, float(b.progres) - delta)
+			"grand_phare":
+				# La tour monte d'un huitième à chaque phase ; la lanterne brille à chaque pièce apportée.
+				var tour := n.get_node("tour") as Node3D
+				var cible_h := 0.3 + 0.7 * minf(1.0, sim.phase / 8.0)
+				tour.scale.y = lerpf(tour.scale.y, cible_h, minf(1.0, delta * 1.5))
+				var haut_t := 0.35 + 3.6 * tour.scale.y
+				var lampe := n.get_node("lampe") as MeshInstance3D
+				lampe.position.y = haut_t + 0.3
+				var feu2 := n.get_node("feu") as OmniLight3D
+				feu2.position.y = haut_t + 0.5
+				feu2.light_energy = lerpf(feu2.light_energy, 0.6 + sim.phase * 1.0 + float(b.progres) * 1.5, minf(1.0, delta * 3.0))
+				var lm2 := lampe.material_override as StandardMaterial3D
+				lm2.emission_energy_multiplier = 0.4 + sim.phase * 0.8 + float(b.progres) * 2.0 + sin(t * 1.5) * 0.1
+				b.progres = maxf(0.0, float(b.progres) - delta)
 			"coeur":
 				rotor.rotation.y += delta * 0.6
 				rotor.position.y = 1.35 + sin(t * 1.3) * 0.08
@@ -970,34 +1201,63 @@ func _animer(delta: float) -> void:
 				marque.position.y = 1.25 + sin(t * 3.0) * 0.06
 
 
+## Les objets en route : seulement dans les zones proches de ce qu'on regarde (les autres sont trop loin pour
+## qu'on les distingue, et les dessiner tous ralentirait les très grandes usines).
 func _dessiner_objets() -> void:
 	var compte := {}
 	for t in _objets:
 		compte[t] = 0
-	for id in sim.batiments:
-		var f: Dictionary = sim.batiments[id]
-		if f.type != "filament":
-			continue
-		for o in f.objets:
-			var mmi: MultiMeshInstance3D = _objets.get(o.t)
-			if mmi == null:
-				continue
-			var i: int = compte[o.t]
-			var mm := mmi.multimesh
-			if i >= mm.instance_count:
-				var avant := mm.instance_count
-				var garde := []
-				for k in avant:
-					garde.append(mm.get_instance_transform(k))
-				mm.instance_count = avant * 2
-				for k in avant:
-					mm.set_instance_transform(k, garde[k])
-			var pos := lerpf(float(o.q), float(o.p), alpha)
-			var p := sur_filament(f, pos) + Vector3(0, 0.12, 0)
-			var basis := Basis(Vector3.UP, angle(f.dir))
-			if o.t == "fil":
-				basis = basis * Basis(Vector3.RIGHT, PI / 2)
-			mm.set_instance_transform(i, Transform3D(basis, p))
-			compte[o.t] = i + 1
+	var fy := foyer()
+	var rayon := rayon_objets()
+	var z0 := Vector2i(int((fy.x - rayon) / ZONE), int((fy.y - rayon) / ZONE))
+	var z1 := Vector2i(int((fy.x + rayon) / ZONE), int((fy.y + rayon) / ZONE))
+	var t_pas := sim._tic - 1 + alpha
+	for zy in range(z0.y, z1.y + 1):
+		for zx in range(z0.x, z1.x + 1):
+			for f in _fil_zone.get(Vector2i(zx, zy), []):
+				if f.objets.is_empty():
+					continue
+				var g: Array = _forme(f)
+				var positions := sim.positions(f, t_pas)
+				for j in positions.size():
+					var o: Dictionary = f.objets[j]
+					var mmi: MultiMeshInstance3D = _objets.get(o.t)
+					if mmi == null:
+						continue
+					var i: int = compte[o.t]
+					var mm := mmi.multimesh
+					if i >= mm.instance_count:
+						var avant := mm.instance_count
+						var garde := []
+						for k in avant:
+							garde.append(mm.get_instance_transform(k))
+						mm.instance_count = avant * 2
+						for k in avant:
+							mm.set_instance_transform(k, garde[k])
+					var pos := maxf(positions[j], -0.2)
+					var p: Vector3 = (g[0] as Vector3).lerp(g[1], pos * 2.0) if pos < 0.5 else (g[1] as Vector3).lerp(g[2], (pos - 0.5) * 2.0)
+					mm.set_instance_transform(i, Transform3D(g[4] if o.t == "fil" else g[3], p))
+					compte[o.t] = i + 1
 	for t in _objets:
 		(_objets[t] as MultiMeshInstance3D).multimesh.visible_instance_count = compte[t]
+
+
+## Jusqu'où on dessine les objets en route : plus loin en vue de dessus quand la caméra est haute.
+func rayon_objets() -> float:
+	var cam3d := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam3d == null:
+		return 30.0
+	return clampf(cam3d.global_position.y * 1.8, 30.0, 70.0)
+
+
+## La forme d'un filament, gardée tant qu'il ne change pas : entrée, centre, sortie (un peu au-dessus), orientations.
+func _forme(f: Dictionary) -> Array:
+	var cle: int = f.dir * 4 + f.entree_dir
+	var g: Array = f.get("_forme", [])
+	if g.is_empty() or g[5] != cle:
+		var haut := Vector3(0, 0.12, 0)
+		var basis := Basis(Vector3.UP, angle(f.dir))
+		g = [_bord(f.c, f.entree_dir) + haut, centre(f.c) + haut, _bord(f.c, f.dir) + haut, basis,
+			basis * Basis(Vector3.RIGHT, PI / 2), cle]
+		f["_forme"] = g
+	return g

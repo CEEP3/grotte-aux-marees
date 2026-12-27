@@ -4,7 +4,7 @@ extends CanvasLayer
 
 signal outil_demande(outil: String)
 signal qualite_changee(haute: bool)
-signal recommencer_demande
+signal recommencer_demande(monde: String)
 signal reglage_son(volume: float, musique: bool)
 signal compte_demande
 signal vitesse_demandee
@@ -55,7 +55,11 @@ var _viseur: Label
 var _conseil_souris: Label
 var _carte_image: Image
 var _t_carte := 1.0
-const CARTE_PX := 3
+var _carte_fond: Image             ## le terrain seul, refait quand la marée noie ou découvre des cases
+var _carte_cle := []
+var _socle: PanelContainer
+var _socle_v: VBoxContainer
+var _t_socle := 0.0
 var _debits: PanelContainer
 var _debits_objets: Label
 var _debits_etats := {}           ## état → [ligne, label, bouton]
@@ -64,6 +68,8 @@ var _t_releve := 0.0
 var _suivant := {}                 ## état → rang de la dernière machine montrée
 const ETATS_ARRET := ["noye", "energie", "bloque", "attend", "a_sec", "plein"]
 var _confirmer := false
+var _boutons_recommencer: Array = []
+var _aide_intro: Label
 var _theme: Theme
 
 
@@ -104,8 +110,10 @@ func _ready() -> void:
 	_messages.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	racine.add_child(_messages)
 	_faire_debits(racine)
+	_placer_debits.call_deferred()
 	_faire_viseur(racine_barre)
 	_faire_aide(racine)
+	_faire_socle(racine)
 	_faire_menu(racine)
 	construction.outil_change.connect(_outil_change)
 	construction.message.connect(dire)
@@ -115,6 +123,12 @@ func changer_sim(s: Simulation) -> void:
 	sim = s
 	_historique.clear()
 	_regler_carte()
+	_socle.visible = false
+
+
+## Les pixels par case de la mini-carte : 3 pour la grotte, 2 pour la grande grotte du chantier.
+func carte_px() -> int:
+	return 3 if sim.larg <= 40 else 2
 
 
 # --- Construction des panneaux --------------------------------------------------------------------
@@ -351,14 +365,26 @@ func _regler_carte() -> void:
 	if sim == null or _carte == null:
 		return
 	_carte_image = Image.create(sim.larg, sim.haut, false, Image.FORMAT_RGBA8)
-	_carte.custom_minimum_size = Vector2(sim.larg, sim.haut) * CARTE_PX
+	_carte_fond = Image.create(sim.larg, sim.haut, false, Image.FORMAT_RGBA8)
+	_carte_cle = []
+	_carte.custom_minimum_size = Vector2(sim.larg, sim.haut) * carte_px()
+	(_carte.get_parent() as Control).reset_size()
 	_carte.texture = ImageTexture.create_from_image(_carte_image)
 	_t_carte = 1.0
+	_placer_debits()
+
+
+## Le tableau des débits se place à gauche de la mini-carte, à la même hauteur.
+func _placer_debits() -> void:
+	if _debits == null:
+		return
+	_debits.offset_right = -(14 + sim.larg * carte_px() + 12 + 20)
+	_debits.offset_left = _debits.offset_right - _debits.size.x
 
 
 func _clic_carte(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		var c := (e as InputEventMouseButton).position / float(CARTE_PX)
+		var c := (e as InputEventMouseButton).position / float(carte_px())
 		construction.cam.cible = Vector3(clampf(c.x, 2.0, sim.larg - 2.0), construction.cam.cible.y, clampf(c.y, 2.0, sim.haut - 2.0))
 		_carte.accept_event()
 
@@ -370,6 +396,33 @@ func _mettre_carte(delta: float) -> void:
 	_t_carte = 0.0
 	if _carte_image.get_width() != sim.larg or _carte_image.get_height() != sim.haut:
 		_regler_carte()
+	# Le terrain ne change qu'avec la marée et les galeries : on le garde, et on y pose les bâtiments.
+	var cle := [sim.version_carte, sim.eau > Simulation.SEUIL_NOYE, sim.eau > Simulation.SEUIL_PROFOND]
+	if cle != _carte_cle:
+		_carte_cle = cle
+		_dessiner_fond()
+	_carte_image.copy_from(_carte_fond)
+	for id in sim.batiments:
+		var b: Dictionary = sim.batiments[id]
+		var col: Color
+		match b.type:
+			"filament": col = Color("3de0d0")
+			"coeur", "phare", "grand_phare": col = Color.WHITE
+			_:
+				col = Color("ff5a4a") if b.etat in ["noye", "energie", "bloque", "plein"] else Color("e0b050")
+		for k in sim.cellules(b.type, b.c):
+			if sim.dans(k):
+				_carte_image.set_pixelv(k, col)
+	# La caméra : une petite croix blanche.
+	var cc := Vector2i(int(construction.cam.cible.x), int(construction.cam.cible.z))
+	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var k: Vector2i = cc + d
+		if sim.dans(k):
+			_carte_image.set_pixelv(k, Color(1, 1, 1, 0.95))
+	(_carte.texture as ImageTexture).update(_carte_image)
+
+
+func _dessiner_fond() -> void:
 	for y in sim.haut:
 		for x in sim.larg:
 			var c := Vector2i(x, y)
@@ -388,21 +441,7 @@ func _mettre_carte(delta: float) -> void:
 			var g := sim.sorte_gisement(c)
 			if g > 0:
 				col = col.lerp([Color.BLACK, Color("e08a3c"), Color("a0605a"), Color("e8e0f0"), Color("ff6f9a")][g], 0.7)
-			var b := sim.a(c)
-			if not b.is_empty():
-				match b.type:
-					"filament": col = Color("3de0d0")
-					"coeur", "phare": col = Color.WHITE
-					_:
-						col = Color("ff5a4a") if b.etat in ["noye", "energie", "bloque", "plein"] else Color("e0b050")
-			_carte_image.set_pixel(x, y, col)
-	# La caméra : une petite croix blanche.
-	var cc := Vector2i(int(construction.cam.cible.x), int(construction.cam.cible.z))
-	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		var k: Vector2i = cc + d
-		if sim.dans(k):
-			_carte_image.set_pixelv(k, Color(1, 1, 1, 0.95))
-	(_carte.texture as ImageTexture).update(_carte_image)
+			_carte_fond.set_pixel(x, y, col)
 
 
 ## Le tableau des débits (touche T) : ce qui arrive par minute, et les machines à l'arrêt, avec un bouton pour y aller.
@@ -412,7 +451,7 @@ func _faire_debits(racine: Control) -> void:
 	_debits.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_debits.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	# À gauche de la mini-carte, à la même hauteur.
-	_debits.position = Vector2(_debits.position.x - 14 - 34 * CARTE_PX - 20, 262)
+	_debits.position.y = 262
 	_debits.visible = false
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
@@ -513,10 +552,9 @@ func _faire_aide(racine: Control) -> void:
 	v.add_theme_constant_override("separation", 8)
 	_aide.add_child(v)
 	v.add_child(_label("Bienvenue dans la Grotte aux marées", 24, TURQUOISE))
-	var texte := _label("La mer entre et ressort de la grotte. En bas, le cuivre est riche, mais tout y est noyé\n" +
-		"à marée haute. En haut, c'est à l'abri, mais plus lent. À toi de choisir !\n\n" +
-		"Fais pousser des filaments de la foreuse au four, puis du four au Cœur de la grotte.", 16)
-	v.add_child(texte)
+	_aide_intro = _label("", 16)
+	v.add_child(_aide_intro)
+	_texte_aide()
 	v.add_child(HSeparator.new())
 	var touches := [
 		[_touches_deplacement(), "marcher (Maj = courir)"],
@@ -534,6 +572,7 @@ func _faire_aide(racine: Control) -> void:
 		["C puis V", "copier une zone (glisser), puis la coller (clic)"],
 		["T", "tableau des débits et des machines à l'arrêt"],
 		["F", "vitesse du jeu (×1, ×2, ×3)"],
+		["J", "le Socle du Grand Phare : jalons et pièces (Grand chantier)"],
 		["Clic sur la mini-carte", "y aller"],
 		["Ctrl + Z", "annuler"],
 		["Clic droit ou Échap", "reposer l'outil"],
@@ -671,18 +710,21 @@ func _faire_menu(racine: Control) -> void:
 		fermer_menu()
 		_aide.visible = true)
 	v.add_child(aide)
-	var recommencer := Button.new()
-	recommencer.text = "Recommencer la partie"
-	recommencer.pressed.connect(func():
-		if not _confirmer:
-			_confirmer = true
-			recommencer.text = "Sûr ? Tout sera effacé. Recliquer"
-			return
-		_confirmer = false
-		recommencer.text = "Recommencer la partie"
-		fermer_menu()
-		recommencer_demande.emit())
-	v.add_child(recommencer)
+	# Recommencer cette partie, au choix : le Grand chantier (le jeu long) ou la grotte aux marées (plus courte).
+	for choix in [["chantier", "Recommencer : le Grand chantier"], ["grotte", "Recommencer : la grotte aux marées"]]:
+		var recommencer := Button.new()
+		recommencer.text = choix[1]
+		recommencer.pressed.connect(func():
+			if not recommencer.has_meta("sur"):
+				recommencer.set_meta("sur", true)
+				recommencer.text = "Sûr ? Cette partie sera effacée. Recliquer"
+				return
+			recommencer.remove_meta("sur")
+			recommencer.text = choix[1]
+			fermer_menu()
+			recommencer_demande.emit(choix[0]))
+		_boutons_recommencer.append(recommencer)
+		v.add_child(recommencer)
 	if not OS.has_feature("web"):
 		var quitter := Button.new()
 		quitter.text = "Quitter (la partie est gardée)"
@@ -743,18 +785,162 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _aide.visible:
 			_aide.visible = false
 			get_viewport().set_input_as_handled()
+		elif _socle.visible:
+			_socle.visible = false
+			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_T \
 			and not (event as InputEventKey).ctrl_pressed and not menu_ouvert():
 		basculer_debits()
 		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_J \
+			and not menu_ouvert():
+		basculer_socle()
+		get_viewport().set_input_as_handled()
 
 
 func montrer_aide(oui: bool) -> void:
+	_texte_aide()
 	_aide.visible = oui
+
+
+func _texte_aide() -> void:
+	if sim.monde == "chantier":
+		_aide_intro.text = "Le Grand chantier : au centre de la grotte, le Grand Phare est en ruine. Reconstruis-le en 8 phases.\n" + \
+			"La mer entre et ressort : en bas, c'est riche mais noyé à marée haute ; en haut, à l'abri mais plus lent.\n\n" + \
+			"Fais pousser des filaments de la foreuse au four, puis du four au Cœur. Touche J : le Socle et ses jalons."
+	else:
+		_aide_intro.text = "La mer entre et ressort de la grotte. En bas, le cuivre est riche, mais tout y est noyé\n" + \
+			"à marée haute. En haut, c'est à l'abri, mais plus lent. À toi de choisir !\n\n" + \
+			"Fais pousser des filaments de la foreuse au four, puis du four au Cœur de la grotte."
 
 
 func aide_visible() -> bool:
 	return _aide.visible
+
+
+# --- Le Socle du Grand Phare (Grand chantier) -----------------------------------------------------
+
+## Le Socle (touche J, ou clic sur le Grand Phare) : les pièces de la phase en cours, et les jalons à débloquer.
+func _faire_socle(racine: Control) -> void:
+	_socle = PanelContainer.new()
+	racine.add_child(_socle)
+	_socle.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_socle.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_socle.position.y = 40
+	_socle.visible = false
+	_socle_v = VBoxContainer.new()
+	_socle_v.add_theme_constant_override("separation", 6)
+	_socle_v.custom_minimum_size = Vector2(660, 0)
+	_socle.add_child(_socle_v)
+
+
+func socle_ouvert() -> bool:
+	return _socle.visible
+
+
+func basculer_socle() -> void:
+	if sim.monde != "chantier":
+		dire("Le Socle et le Grand Phare sont dans le Grand chantier (menu : Recommencer).", 4.0)
+		return
+	_socle.visible = not _socle.visible
+	if _socle.visible:
+		_remplir_socle()
+
+
+func _mettre_socle(delta: float) -> void:
+	if not _socle.visible:
+		return
+	_t_socle += delta
+	if _t_socle >= 0.5:
+		_remplir_socle()
+
+
+func _remplir_socle() -> void:
+	_t_socle = 0.0
+	for e in _socle_v.get_children():
+		_socle_v.remove_child(e)
+		e.queue_free()
+	_socle_v.add_child(_label("Le Socle du Grand Phare", 22, TURQUOISE))
+	# Le Grand Phare : la phase en cours et ses pièces.
+	var nb := Donnees.PHASES.size()
+	if sim.phase >= nb:
+		_socle_v.add_child(_label("Le Grand Phare brille sur toute la grotte !", 16))
+	else:
+		var ph: Dictionary = Donnees.PHASES[sim.phase]
+		_socle_v.add_child(_label("GRAND PHARE · PHASE %d SUR %d : %s · amène-lui ces pièces avec des filaments" % [
+			sim.phase + 1, nb, String(ph.nom).to_upper()], 13, CUIVRE))
+		var dem := sim.phase_demande()
+		if dem.is_empty():
+			_socle_v.add_child(_label("Cette phase arrive dans une prochaine mise à jour.", 15))
+		else:
+			for t in dem:
+				var ligne := HBoxContainer.new()
+				ligne.add_theme_constant_override("separation", 8)
+				var nom := _label(String(Donnees.OBJETS[t].nom), 15)
+				nom.custom_minimum_size = Vector2(170, 0)
+				ligne.add_child(nom)
+				var barre := _barre(Donnees.OBJETS[t].couleur, 10)
+				barre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				barre.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				barre.max_value = int(dem[t])
+				barre.value = int(sim.phase_livre.get(t, 0))
+				ligne.add_child(barre)
+				var n := _label("%d / %d" % [int(sim.phase_livre.get(t, 0)), int(dem[t])], 15)
+				n.custom_minimum_size = Vector2(90, 0)
+				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				ligne.add_child(n)
+				_socle_v.add_child(ligne)
+	# Les jalons, palier par palier ; chacun se paie avec le stock du Cœur.
+	var paliers := {}
+	for j in Donnees.JALONS:
+		paliers[int(j.palier)] = true
+	for p in paliers:
+		_socle_v.add_child(HSeparator.new())
+		if p > sim.palier():
+			_socle_v.add_child(_label("PALIER %d : s'ouvre avec la phase %d du Grand Phare" % [p, p - 1], 13, Color(0.6, 0.65, 0.7)))
+			continue
+		_socle_v.add_child(_label("JALONS DU PALIER %d · paye avec le stock du Cœur, dans l'ordre que tu veux" % p, 13, CUIVRE))
+		var grille := GridContainer.new()
+		grille.columns = 2
+		grille.add_theme_constant_override("h_separation", 8)
+		grille.add_theme_constant_override("v_separation", 6)
+		_socle_v.add_child(grille)
+		for j in Donnees.JALONS:
+			if int(j.palier) != p:
+				continue
+			grille.add_child(_bouton_jalon(j))
+	if sim.palier() > paliers.size():
+		_socle_v.add_child(HSeparator.new())
+		_socle_v.add_child(_label("PALIER %d : ses jalons arrivent avec la prochaine mise à jour." % sim.palier(), 13, Color(0.6, 0.65, 0.7)))
+	var fermer := Button.new()
+	fermer.text = "Fermer (J)"
+	fermer.pressed.connect(func(): _socle.visible = false)
+	_socle_v.add_child(fermer)
+
+
+func _bouton_jalon(j: Dictionary) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(320, 50)
+	b.add_theme_font_size_override("font_size", 13)
+	b.focus_mode = Control.FOCUS_NONE
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var fait: bool = sim.jalons.has(j.id)
+	var raison := sim.peut_jalon(j.id)
+	var cout := ", ".join(j.cout.keys().map(func(k): return "%d %s" % [int(j.cout[k]), String(Donnees.OBJETS[k].nom).to_lower()]))
+	if fait:
+		b.text = "✓ %s\n%s" % [j.nom, j.texte]
+		b.disabled = true
+	else:
+		b.text = "%s · %s\n%s" % [j.nom, cout, j.texte]
+		b.disabled = raison != ""
+		b.tooltip_text = raison
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.pressed.connect(func():
+		if sim.acheter_jalon(j.id):
+			if sons:
+				sons.jouer("objectif", 1.2, -4.0)
+			_remplir_socle())
+	return b
 
 
 func menu_ouvert() -> bool:
@@ -765,6 +951,10 @@ func ouvrir_menu() -> void:
 	_textes_menu()
 	_menu.visible = true
 	_confirmer = false
+	for i in _boutons_recommencer.size():
+		var b: Button = _boutons_recommencer[i]
+		b.remove_meta("sur")
+		b.text = ["Recommencer : le Grand chantier", "Recommencer : la grotte aux marées"][i]
 	get_tree().paused = true
 
 
@@ -801,7 +991,7 @@ func _aide_outil(t: String) -> void:
 		prix = "%d en réserve" % int(sim.reserve[t])
 	var texte := "%s (%d)\n%s\n%s" % [def.nom, def.touche, def.aide, prix]
 	if sim.verrouille(t):
-		texte += "\nVerrouillé : se débloque avec les objectifs"
+		texte += "\nVerrouillé : se débloque au Socle du Grand Phare (J)" if sim.monde == "chantier" else "\nVerrouillé : se débloque avec les objectifs"
 	_montrer_bulle(texte)
 
 
@@ -824,6 +1014,7 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_mettre_debits(delta)
+	_mettre_socle(delta)
 	_mettre_viseur()
 	_mettre_carte(delta)
 	for t in _stock:
@@ -834,8 +1025,11 @@ func _process(delta: float) -> void:
 	_energie_texte.text = "%d / %d   +%.1f   −%.1f par s" % [int(sim.energie), int(sim.energie_max), sim.production, sim.consommation]
 	_mettre_maree()
 	var av := sim.avancement_objectif()
-	if sim.objectif < Donnees.OBJECTIFS.size():
-		_objectif_texte.text = "%s\n%d / %d" % [Donnees.OBJECTIFS[sim.objectif].texte, av.x, av.y]
+	var liste := sim.objectifs()
+	if sim.objectif < liste.size():
+		_objectif_texte.text = "%s\n%d / %d" % [liste[sim.objectif].texte, av.x, av.y]
+	elif sim.monde == "chantier":
+		_objectif_texte.text = "Phase %d sur 8 du Grand Phare terminée. La suite arrive dans les prochaines mises à jour : en attendant, agrandis ton usine !" % sim.phase
 	else:
 		_objectif_texte.text = "Le phare brille : %d miroirs. Chaque miroir de plus fait grandir sa lumière !" % int(sim.livres.get("miroir", 0))
 	_objectif_barre.max_value = av.y

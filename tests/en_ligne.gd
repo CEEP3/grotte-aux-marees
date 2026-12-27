@@ -46,6 +46,11 @@ func _essais() -> void:
 	var suffixe := str(Time.get_ticks_usec() % 100000)
 	var pa := "godot_a" + suffixe
 	var pb := "godot_b" + suffixe
+	# Ces essais se jouent dans la grotte aux marées (une nouvelle partie commence sinon le Grand chantier).
+	var cfg := ConfigFile.new()
+	cfg.load("user://reglages.cfg")
+	cfg.set_value("jeu", "monde_neuf", "grotte")
+	cfg.save("user://reglages.cfg")
 	jeu = load("res://scenes/main.tscn").instantiate()
 	root.add_child(jeu)
 	await dors(5)

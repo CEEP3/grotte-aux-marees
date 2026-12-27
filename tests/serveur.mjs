@@ -19,7 +19,8 @@ const partie = { version: 1, batiments: [{ type: 'quai' }], stock: { lingot: 4 }
 let r = await g('sauver', { partie }, A); verif('sauver', r.s === 200 && r.d.quand, r);
 r = await g('sauver', { partie }, A); verif('sauver trop tôt', r.s === 400, r);
 r = await g('charger', {}, A); verif('charger', r.d && r.d.partie.stock.lingot === 4, r);
-r = await g('sauver', { partie: { version: 2, batiments: [] } }, B); verif('mauvaise version', r.s === 400, r);
+r = await g('sauver', { partie: { version: 3, batiments: [] } }, B); verif('mauvaise version', r.s === 400, r);
+r = await g('sauver', { partie: { version: 2, batiments: [], filaments: [] } }, B); verif('format compact (2) accepté', r.s === 200, r);
 r = await g('sauver', { partie: { version: 1, batiments: [], x: 'a'.repeat(1600000) } }, B); verif('trop grande', r.s === 400, r.s);
 r = await g('fonction_bidon', {}, A); verif('inconnue', r.s === 404, r);
 r = await g('ajouter_ami', { p: 'BOB_G' }, A); verif('ajouter ami', r.d === 'bob_g', r);
