@@ -28,6 +28,7 @@ func _init() -> void:
 	ancienne_partie()
 	quai()
 	phare()
+	guide()
 	print("Résultat : %s" % ("tout est bon" if echecs == 0 else "%d échec(s)" % echecs))
 	quit(1 if echecs > 0 else 0)
 
@@ -379,3 +380,27 @@ func phare() -> void:
 	dit(s3.galerie_ouverte(4) and s3.compter("phare") == 1 and s3.objectif == 11, "phare : une partie finie du lot 3 ouvre le phare")
 	dit(s3.evenements.size() == 1 and String(s3.evenements[0]).contains("Phare"), "phare : et l'annonce")
 	dit(int(s3.debit.lingot) == 90, "phare : ancien débit (une marée) compté pour trois")
+
+
+func guide() -> void:
+	var s := Simulation.new()
+	var c := s.cible_guide()
+	dit(s.sorte_gisement(c) == 1 and not s.cases.has(c), "guide : vers un gisement de cuivre libre (%s)" % c)
+	s.placer("foreuse", c, 0)
+	s.objectif = 1
+	dit(s.cible_guide() == Vector2i(-1, -1), "guide : rien quand l'objectif n'a pas d'endroit précis (four)")
+	ouvrir_tout(s)
+	s.objectif = 6
+	var f := s.cible_guide()
+	dit(s.sorte_gisement(f) == 2, "guide : objectif des plaques, vers le fer")
+	s.placer("foreuse", f, 0)
+	dit(s.cible_guide() == Vector2i(-1, -1), "guide : plus de flèche quand une foreuse exploite le fer")
+	s.objectif = 8
+	dit(s.sorte_gisement(s.cible_guide()) == 3, "guide : objectif de la nasse, vers la nacre")
+	s.debloque.append("galerie4")
+	s.ouvrir_galerie(4)
+	s._assurer_phare()
+	s.objectif = 13
+	dit(s.cible_guide() == s.phare_case, "guide : objectif des miroirs, vers le phare")
+	s.objectif = Donnees.OBJECTIFS.size()
+	dit(s.cible_guide() == Vector2i(-1, -1), "guide : rien quand tout est fini")

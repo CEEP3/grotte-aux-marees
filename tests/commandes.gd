@@ -149,6 +149,48 @@ func _essais() -> void:
 	await touche(KEY_T)
 	dit(not jeu.interface._debits.visible, "T encore : il se referme")
 
+	# Vitesse du jeu.
+	await touche(KEY_F)
+	dit(jeu.vitesse == 2 and jeu.interface._bouton_vitesse.text == "×2", "F : vitesse ×2")
+	var t1 := sim.temps
+	await dors(10)
+	await touche(KEY_F)
+	await touche(KEY_F)
+	dit(jeu.vitesse == 1, "F encore : ×3 puis ×1")
+	dit(sim.temps > t1, "le temps avance")
+
+	# La mini-carte : un clic emmène la caméra.
+	var clic_carte := InputEventMouseButton.new()
+	clic_carte.button_index = MOUSE_BUTTON_LEFT
+	clic_carte.pressed = true
+	clic_carte.position = Vector2(20, 30) * Interface.CARTE_PX
+	jeu.interface._clic_carte(clic_carte)
+	dit(absf(jeu.cam.cible.x - 20.0) < 0.1 and absf(jeu.cam.cible.z - 30.0) < 0.1, "clic sur la mini-carte : la caméra y va")
+	jeu.interface._t_carte = 1.0
+	await dors(2)
+	dit(jeu.interface._carte_image.get_pixel(17, 5).is_equal_approx(Color.WHITE), "la mini-carte montre le Cœur")
+
+	# Texte grand et flèche-guide.
+	jeu.interface._bouton_taille.pressed.emit()
+	dit(is_equal_approx(jeu.interface.echelle(), 1.25), "texte grand : panneaux agrandis")
+	jeu.interface._bouton_taille.pressed.emit()
+	dit(is_equal_approx(jeu.interface.echelle(), 1.0), "texte normal")
+	jeu.interface._bouton_guide.pressed.emit()
+	dit(not jeu.monde.guide_actif, "flèche-guide coupée")
+	jeu.interface._bouton_guide.pressed.emit()
+	dit(jeu.monde.guide_actif, "flèche-guide remise")
+
+	# Les trois parties : passer à la 2 (vide), puis revenir à la 1.
+	var objectif_1 := sim.objectif
+	jeu.changer_emplacement(2)
+	dit(jeu.emplacement == 2 and jeu.sim != sim and jeu.sim.compter("four") == 0, "partie 2 : une nouvelle grotte")
+	dit(jeu.resume_emplacement(1) == "objectif %d / %d" % [objectif_1 + 1, Donnees.OBJECTIFS.size()], "le menu résume la partie 1")
+	jeu.changer_emplacement(1)
+	dit(jeu.emplacement == 1 and jeu.sim.compter("four") == 1, "retour à la partie 1, telle qu'on l'a laissée")
+	dit(jeu.resume_emplacement(2) == "objectif 1 / %d" % Donnees.OBJECTIFS.size(), "la partie 2 est gardée")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://partie-2.json"))
+	sim = jeu.sim
+
 	jeu.sauver()
 	var lu: Array = jeu._charger()
 	var s2: Simulation = lu[0]

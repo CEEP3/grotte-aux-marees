@@ -783,6 +783,47 @@ func decouvert(t: String) -> bool:
 	return Donnees.OBJETS_DEPART.has(t) or int(livres.get(t, 0)) > 0 or int(stock.get(t, 0)) > 0
 
 
+# --- Le guide de l'objectif -----------------------------------------------------------------------
+
+## Pour chaque objectif « livrer », la sorte de gisement à exploiter d'abord (0 : aucune en particulier).
+const GUIDE_GISEMENT := {"lingot": 1, "fil": 1, "plaque": 2, "circuit": 2, "lentille": 3, "lanterne": 3, "corail": 4, "verre": 4}
+
+
+## La case où aller pour l'objectif en cours, ou (-1, -1) si le joueur n'a pas besoin d'aide pour le trouver :
+## un gisement libre de la bonne sorte (le plus proche du Cœur) tant qu'aucune machine n'en exploite, ou le phare.
+func cible_guide() -> Vector2i:
+	if objectif >= Donnees.OBJECTIFS.size():
+		return Vector2i(-1, -1)
+	var o: Dictionary = Donnees.OBJECTIFS[objectif]
+	var g := 0
+	if o.has("poser"):
+		g = {"foreuse": 1, "nasse": 3}.get(o.poser, 0)
+	elif o.has("livrer"):
+		if o.livrer == "miroir":
+			return phare_case if compter("phare") > 0 else Vector2i(-1, -1)
+		g = int(GUIDE_GISEMENT.get(o.livrer, 0))
+	if g == 0:
+		return Vector2i(-1, -1)
+	for b in batiments.values():
+		if (b.type == "foreuse" or b.type == "nasse") and sorte_gisement(b.c) == g:
+			return Vector2i(-1, -1)
+	var coeur := Vector2i(17, 5)
+	for b in batiments.values():
+		if b.type == "coeur":
+			coeur = b.c
+	var meilleure := Vector2i(-1, -1)
+	var dist := INF
+	for y in haut:
+		for x in larg:
+			var c := Vector2i(x, y)
+			if sorte_gisement(c) == g and not cases.has(c):
+				var d := Vector2(c - coeur).length()
+				if d < dist:
+					dist = d
+					meilleure = c
+	return meilleure
+
+
 # --- Absence (calcul hors ligne) ------------------------------------------------------------------
 
 ## Pendant l'absence du joueur, l'usine livre au rythme des trois dernières marées complètes.

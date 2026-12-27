@@ -24,6 +24,7 @@ var partie_locale: Callable
 var amis: Array = []              ## [{pseudo, me_suit}]
 var etat := ""                    ## où en est la sauvegarde en ligne, en clair
 var synchro_ok := false           ## vrai quand on sait quelle partie garder : la sauvegarde en ligne peut tourner
+var actif := true                 ## faux quand on joue la partie 2 ou 3 : la sauvegarde en ligne suit la partie 1
 
 var _envoi := {}                  ## le colis en route vers le serveur : {id, contenu, dest, sim}
 var _tour_quai := 0
@@ -132,8 +133,18 @@ func sauver_en_ligne() -> void:
 	_t_sauver = 0.0
 	if not compte.connecte() or not partie_locale.is_valid():
 		return
+	if not actif:
+		etat = "Sauvegarde en ligne en pause : elle suit la partie 1."
+		return
 	etat = "Sauvegarde en ligne…"
 	compte.appeler("sauver", {"partie": partie_locale.call()})
+
+
+## De retour sur la partie 1 : on revérifie quelle partie est en ligne avant de la remplacer.
+func reverifier() -> void:
+	synchro_ok = false
+	if compte.connecte():
+		_demander_partie()
 
 
 func _demander_partie() -> void:

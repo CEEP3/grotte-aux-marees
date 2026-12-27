@@ -7,6 +7,10 @@ signal qualite_changee(haute: bool)
 signal recommencer_demande
 signal reglage_son(volume: float, musique: bool)
 signal compte_demande
+signal vitesse_demandee
+signal taille_changee(grand: bool)
+signal guide_change(oui: bool)
+signal emplacement_demande(n: int)
 
 const TURQUOISE := Color("3de0d0")
 const CUIVRE := Color("d9a456")
@@ -35,6 +39,21 @@ var _aide: PanelContainer
 var _menu: PanelContainer
 var _bouton_qualite: Button
 var bouton_compte: Button
+var texte_grand := false
+var guide_oui := true
+var vitesse := 1
+## Rend le résumé de l'emplacement n (« objectif 5 / 18 », « vide »…), donné par main.
+var resume_emplacement: Callable
+var emplacement := 1
+var _racine: Control
+var _bouton_vitesse: Button
+var _bouton_taille: Button
+var _bouton_guide: Button
+var _boutons_emplacements: Array = []
+var _carte: TextureRect
+var _carte_image: Image
+var _t_carte := 1.0
+const CARTE_PX := 3
 var _debits: PanelContainer
 var _debits_objets: Label
 var _debits_etats := {}           ## état → [ligne, label, bouton]
@@ -57,15 +76,24 @@ func _init(s: Simulation, c: Construction) -> void:
 
 func _ready() -> void:
 	_theme = _faire_theme()
+	# Deux racines : les panneaux (agrandis avec « texte grand ») et la barre d'outils (toujours à la même taille).
 	var racine := Control.new()
-	racine.set_anchors_preset(Control.PRESET_FULL_RECT)
 	racine.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	racine.theme = _theme
 	add_child(racine)
+	_racine = racine
+	var racine_barre := Control.new()
+	racine_barre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	racine_barre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	racine_barre.theme = _theme
+	add_child(racine_barre)
+	get_viewport().size_changed.connect(_ajuster_taille)
+	_ajuster_taille()
 	_faire_stock(racine)
 	_faire_maree(racine)
 	_faire_objectif(racine)
-	_faire_outils(racine)
+	_faire_carte(racine)
+	_faire_outils(racine_barre)
 	_faire_bulle(racine)
 	_messages = VBoxContainer.new()
 	_messages.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -83,6 +111,7 @@ func _ready() -> void:
 func changer_sim(s: Simulation) -> void:
 	sim = s
 	_historique.clear()
+	_regler_carte()
 
 
 # --- Construction des panneaux --------------------------------------------------------------------
@@ -246,6 +275,14 @@ func _faire_outils(racine: Control) -> void:
 		b.mouse_exited.connect(func(): _bulle.visible = false)
 		h.add_child(b)
 		_boutons[t] = b
+	_bouton_vitesse = Button.new()
+	_bouton_vitesse.text = "×1"
+	_bouton_vitesse.custom_minimum_size = Vector2(52, 58)
+	_bouton_vitesse.focus_mode = Control.FOCUS_NONE
+	_bouton_vitesse.pressed.connect(func(): vitesse_demandee.emit())
+	_bouton_vitesse.mouse_entered.connect(func(): _montrer_bulle("Vitesse du jeu (F) : ×1, ×2 ou ×3"))
+	_bouton_vitesse.mouse_exited.connect(func(): _bulle.visible = false)
+	h.add_child(_bouton_vitesse)
 	var aide := Button.new()
 	aide.text = "?"
 	aide.custom_minimum_size = Vector2(44, 58)
@@ -254,13 +291,97 @@ func _faire_outils(racine: Control) -> void:
 	h.add_child(aide)
 
 
+## La mini-carte (à droite, sous l'objectif) : galeries, eau, bâtiments, machines à l'arrêt en rouge.
+## Un clic y emmène la caméra.
+func _faire_carte(racine: Control) -> void:
+	var p := PanelContainer.new()
+	racine.add_child(p)
+	p.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	p.position = Vector2(p.position.x - 14, 262)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.055, 0.078, 0.125, 0.88)
+	style.border_color = Color(0.71, 0.54, 0.25, 0.7)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(6)
+	p.add_theme_stylebox_override("panel", style)
+	_carte = TextureRect.new()
+	_carte.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_carte.stretch_mode = TextureRect.STRETCH_SCALE
+	_carte.mouse_filter = Control.MOUSE_FILTER_STOP
+	_carte.gui_input.connect(_clic_carte)
+	_carte.tooltip_text = ""
+	p.add_child(_carte)
+	_regler_carte()
+
+
+func _regler_carte() -> void:
+	if sim == null or _carte == null:
+		return
+	_carte_image = Image.create(sim.larg, sim.haut, false, Image.FORMAT_RGBA8)
+	_carte.custom_minimum_size = Vector2(sim.larg, sim.haut) * CARTE_PX
+	_carte.texture = ImageTexture.create_from_image(_carte_image)
+	_t_carte = 1.0
+
+
+func _clic_carte(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		var c := (e as InputEventMouseButton).position / float(CARTE_PX)
+		construction.cam.cible = Vector3(clampf(c.x, 2.0, sim.larg - 2.0), construction.cam.cible.y, clampf(c.y, 2.0, sim.haut - 2.0))
+		_carte.accept_event()
+
+
+func _mettre_carte(delta: float) -> void:
+	_t_carte += delta
+	if _t_carte < 0.5 or _carte_image == null:
+		return
+	_t_carte = 0.0
+	if _carte_image.get_width() != sim.larg or _carte_image.get_height() != sim.haut:
+		_regler_carte()
+	for y in sim.haut:
+		for x in sim.larg:
+			var c := Vector2i(x, y)
+			var hh := sim.h(c)
+			var col: Color
+			if hh == Simulation.ROCHE:
+				col = Color(0.03, 0.04, 0.07, 0.9)
+			elif hh == Simulation.MER:
+				col = Color("1d5d78")
+			elif sim.noyee(c):
+				col = Color("2f7fa0")
+			elif hh == 0:
+				col = Color("4a5a66")
+			else:
+				col = Color("6b7385") if hh == 1 else Color("838a9c")
+			var g := sim.sorte_gisement(c)
+			if g > 0:
+				col = col.lerp([Color.BLACK, Color("e08a3c"), Color("a0605a"), Color("e8e0f0"), Color("ff6f9a")][g], 0.7)
+			var b := sim.a(c)
+			if not b.is_empty():
+				match b.type:
+					"filament": col = Color("3de0d0")
+					"coeur", "phare": col = Color.WHITE
+					_:
+						col = Color("ff5a4a") if b.etat in ["noye", "energie", "bloque", "plein"] else Color("e0b050")
+			_carte_image.set_pixel(x, y, col)
+	# La caméra : une petite croix blanche.
+	var cc := Vector2i(int(construction.cam.cible.x), int(construction.cam.cible.z))
+	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var k: Vector2i = cc + d
+		if sim.dans(k):
+			_carte_image.set_pixelv(k, Color(1, 1, 1, 0.95))
+	(_carte.texture as ImageTexture).update(_carte_image)
+
+
 ## Le tableau des débits (touche T) : ce qui arrive par minute, et les machines à l'arrêt, avec un bouton pour y aller.
 func _faire_debits(racine: Control) -> void:
 	_debits = PanelContainer.new()
 	racine.add_child(_debits)
 	_debits.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_debits.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_debits.position = Vector2(_debits.position.x - 14, 262)
+	# À gauche de la mini-carte, à la même hauteur.
+	_debits.position = Vector2(_debits.position.x - 14 - 34 * CARTE_PX - 20, 262)
 	_debits.visible = false
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
@@ -378,16 +499,25 @@ func _faire_aide(racine: Control) -> void:
 		["X", "démolir (clic ou glisser)"],
 		["C puis V", "copier une zone (glisser), puis la coller (clic)"],
 		["T", "tableau des débits et des machines à l'arrêt"],
+		["F", "vitesse du jeu (×1, ×2, ×3)"],
+		["Clic sur la mini-carte", "y aller"],
 		["Ctrl + Z", "annuler"],
 		["Clic droit ou Échap", "reposer l'outil"],
 		["Échap", "menu"],
 	]
+	# Deux colonnes de commandes, pour que l'aide tienne au-dessus de la barre d'outils.
 	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 24)
-	for l in touches:
-		g.add_child(_label(l[0], 15, CUIVRE))
-		g.add_child(_label(l[1], 15))
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 18)
+	g.add_theme_constant_override("v_separation", 2)
+	var moitie := int(ceil(touches.size() / 2.0))
+	for i in moitie:
+		for l in [touches[i], touches[i + moitie] if i + moitie < touches.size() else ["", ""]]:
+			g.add_child(_label(l[0], 14, CUIVRE))
+			var d := _label(l[1], 14)
+			d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			d.custom_minimum_size = Vector2(250, 0)
+			g.add_child(d)
 	v.add_child(g)
 	var ok := Button.new()
 	ok.text = "C'est parti !"
@@ -465,6 +595,36 @@ func _faire_menu(racine: Control) -> void:
 	v.add_child(son)
 	v.add_child(musique_b)
 	_texte_son.call_deferred(son, musique_b)
+	_bouton_taille = Button.new()
+	_bouton_taille.pressed.connect(func():
+		texte_grand = not texte_grand
+		_textes_menu()
+		_ajuster_taille()
+		taille_changee.emit(texte_grand))
+	v.add_child(_bouton_taille)
+	_bouton_guide = Button.new()
+	_bouton_guide.pressed.connect(func():
+		guide_oui = not guide_oui
+		_textes_menu()
+		guide_change.emit(guide_oui))
+	v.add_child(_bouton_guide)
+	v.add_child(_label("PARTIES (la sauvegarde en ligne suit la partie 1)", 13, CUIVRE))
+	var ligne := HBoxContainer.new()
+	ligne.add_theme_constant_override("separation", 6)
+	v.add_child(ligne)
+	for n in [1, 2, 3]:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(120, 52)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func():
+			if n != emplacement:
+				fermer_menu()
+				emplacement_demande.emit(n)
+			_textes_menu())
+		ligne.add_child(b)
+		_boutons_emplacements.append(b)
+	_textes_menu.call_deferred()
 	var plein := Button.new()
 	plein.text = "Plein écran"
 	plein.pressed.connect(func():
@@ -503,6 +663,39 @@ func _texte_son(son: Button, musique_b: Button) -> void:
 	musique_b.text = "Musique : %s" % ("oui" if sons.musique else "non")
 
 
+func _textes_menu() -> void:
+	if _bouton_taille == null:
+		return
+	_bouton_taille.text = "Taille du texte : %s" % ("grande" if texte_grand else "normale")
+	_bouton_guide.text = "Flèche-guide de l'objectif : %s" % ("oui" if guide_oui else "non")
+	for i in _boutons_emplacements.size():
+		var b: Button = _boutons_emplacements[i]
+		var resume: String = resume_emplacement.call(i + 1) if resume_emplacement.is_valid() else ""
+		b.text = "Partie %d\n%s" % [i + 1, resume]
+		b.set_pressed_no_signal(i + 1 == emplacement)
+
+
+func montrer_vitesse(v: int) -> void:
+	vitesse = v
+	if _bouton_vitesse:
+		_bouton_vitesse.text = "×%d" % v
+		_bouton_vitesse.set_pressed_no_signal(v > 1)
+
+
+## « Texte grand » agrandit les panneaux (pas la barre d'outils, qui doit tenir dans la largeur).
+func _ajuster_taille() -> void:
+	if _racine == null:
+		return
+	var f := 1.25 if texte_grand else 1.0
+	_racine.scale = Vector2(f, f)
+	_racine.position = Vector2.ZERO
+	_racine.size = get_viewport().get_visible_rect().size / f
+
+
+func echelle() -> float:
+	return _racine.scale.x if _racine else 1.0
+
+
 func _texte_qualite() -> void:
 	_bouton_qualite.text = "Qualité graphique : %s" % ("haute" if qualite_haute else "basse")
 
@@ -531,6 +724,7 @@ func menu_ouvert() -> bool:
 
 
 func ouvrir_menu() -> void:
+	_textes_menu()
 	_menu.visible = true
 	_confirmer = false
 	get_tree().paused = true
@@ -592,6 +786,7 @@ func _process(delta: float) -> void:
 	if sim == null:
 		return
 	_mettre_debits(delta)
+	_mettre_carte(delta)
 	for t in _stock:
 		(_stock[t] as Label).text = str(int(sim.livres.get(t, 0) if t == "miroir" else sim.stock.get(t, 0)))
 		(_lignes_stock[t] as Control).visible = sim.decouvert(t)
@@ -678,8 +873,8 @@ func _placer_bulle() -> void:
 			_montrer_bulle(info)
 		_bulle.visible = true
 	if _bulle.visible:
-		var taille := get_viewport().get_visible_rect().size
-		var pos := souris + Vector2(18, 18)
+		var taille := get_viewport().get_visible_rect().size / echelle()
+		var pos := souris / echelle() + Vector2(18, 18)
 		pos.x = minf(pos.x, taille.x - _bulle.size.x - 6)
 		pos.y = minf(pos.y, taille.y - _bulle.size.y - 6)
 		_bulle.position = pos
