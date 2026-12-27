@@ -1,5 +1,14 @@
 # Journal des changements
 
+## 0.6.0 (grand chantier, lot 0 : la première personne)
+
+- **On marche dans sa grotte**, à la première personne : ZQSD pour marcher, Maj pour courir, Espace pour sauter,
+  la souris pour regarder. On construit et on démolit là où vise le viseur ; la molette change d'outil.
+- Les machines sont solides (on peut sauter dessus), la roche arrête, on nage à marée haute ; sous l'eau, tout
+  devient bleu. Un plafond ferme la grotte, plus sombre vue de l'intérieur, et le sol a du grain de près.
+- **Tab** : la vue de dessus, pour planifier (elle reste telle qu'avant). Le jeu se souvient de la vue choisie.
+- **Alt** montre la souris pour cliquer la barre d'outils ; la mini-carte et « Voir » emmènent l'explorateur.
+
 ## 0.5.0 (lot 5)
 
 - **Mini-carte** à droite : galeries, eau, bâtiments, machines à l'arrêt en rouge ; un clic y emmène la caméra.

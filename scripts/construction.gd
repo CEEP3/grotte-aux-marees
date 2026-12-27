@@ -86,6 +86,21 @@ func choisir(o: String) -> void:
 	son.emit("clic")
 
 
+## À la première personne, la molette fait défiler les outils débloqués (comme une barre d'objets).
+func _outil_suivant(sens: int) -> void:
+	var liste: Array = [""]
+	for t in Donnees.OUTILS:
+		if not sim.verrouille(t):
+			liste.append(t)
+	var i := liste.find(outil)
+	var suivant: String = liste[posmod(i + sens, liste.size())]
+	if suivant == "":
+		if outil != "":
+			choisir(outil)            # reposer l'outil
+	else:
+		choisir(suivant)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		_souris = (event as InputEventMouse).position
@@ -145,6 +160,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_memoriser(_demolis.duplicate())
 					_demolis.clear()
 				_appuye = false
+		elif cam.mode == "personne" and e.pressed and (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			_outil_suivant(-1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
 		elif e.button_index == MOUSE_BUTTON_RIGHT and not e.pressed:
 			if not cam.clic_droit_a_tourne() and outil != "":
 				choisir("")
@@ -154,7 +171,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_delta: float) -> void:
-	survol = cam.case_sous(_souris, sim, monde) if _souris.x >= 0 else Vector2i(-1, -1)
+	survol = cam.case_sous(_souris, sim, monde) if _souris.x >= 0 or cam.mode == "personne" else Vector2i(-1, -1)
 	_mettre_a_jour_apercu()
 
 

@@ -57,3 +57,12 @@
 - **Partie 1 = `user://partie.json`** (les anciennes parties restent la partie 1) ; parties 2 et 3 à côté. La
   sauvegarde en ligne ne suit que la partie 1, pour ne jamais remplacer la partie en ligne par une partie d'essai.
 - **« Texte grand » agrandit les panneaux, pas la barre d'outils**, qui doit tenir dans la largeur de l'écran.
+- **27/12/2026, grand chantier** : validé par le patron humain, **en première personne** (« vue première personne
+  si c'est possible »). Lot 0 : la première personne, sur la grotte actuelle.
+- **Un petit explorateur** (yeux à 0,62 case) plutôt qu'une grotte agrandie : les machines (1 case) paraissent à
+  la bonne taille, sans changer la simulation ni les sauvegardes.
+- **Collisions calculées sur la grille** (roche = mur, machine = bloc d'une case de haut, filament = sol), sans moteur
+  physique : simple, rapide, et pareil dans le navigateur. On monte une marche d'un étage sans sauter.
+- **La vue de dessus reste** (Tab) : pour planifier une grande usine, rien ne remplace une vue d'ensemble.
+- **Souris capturée seulement après un clic** dans la grotte (obligatoire dans le navigateur), et libérée dès qu'un
+  panneau s'ouvre ou qu'on tient Alt.

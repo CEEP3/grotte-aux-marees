@@ -65,6 +65,8 @@ func _essais() -> void:
 	root.add_child(jeu)
 	await dors(5)
 	jeu.interface.montrer_aide(false)
+	jeu.cam.changer_mode("dessus")         # les clics de ces essais visent des cases à l'écran
+	await dors(2)
 	var sim: Simulation = jeu.sim
 	dit(sim.compter("coeur") == 1, "nouvelle partie avec le Cœur")
 
