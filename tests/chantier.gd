@@ -107,7 +107,7 @@ func grand_phare() -> void:
 	s.pas()
 	dit(s.phase == 1 and s.palier() == 2 and s.phase_livre.is_empty(), "phase 1 terminée : le palier 2 s'ouvre")
 	dit(s.evenements.any(func(e): return String(e).contains("phase 1 sur 8")), "la phase terminée est annoncée")
-	dit(not s.accepte(gp, "plaque", gp.c), "la phase 2 arrive avec une prochaine mise à jour : rien n'est accepté pour l'instant")
+	dit(not s.accepte(gp, "plaque", gp.c) and s.accepte(gp, "poutre", gp.c), "la phase 2 demande des poutres, plus de plaques")
 	# Une vraie chaîne : un coffre plein de plaques, un filament, le Grand Phare.
 	var t := Simulation.new(true, "chantier")
 	var g2 := t.grand_phare_case

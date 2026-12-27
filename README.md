@@ -28,7 +28,7 @@ On joue à la **première personne** (comme Satisfactory) ; **Tab** passe en vue
 | Alt | montrer la souris (pour cliquer la barre d'outils) |
 | Molette | changer d'outil ; vue de dessus : zoomer |
 | A / E (Q / E), clic droit glissé | vue de dessus : tourner la vue |
-| 0 à 9 | choisir un bâtiment |
+| 0 à 9, G, B, N | choisir un bâtiment (G, B, N : constructeur, fusionneur, passerelle, dans le Grand chantier) |
 | Clic gauche | construire (filament : cliquer et glisser) |
 | R (Maj + R) | tourner le bâtiment |
 | X | démolir (clic ou glisser) |
@@ -36,17 +36,25 @@ On joue à la **première personne** (comme Satisfactory) ; **Tab** passe en vue
 | Clic droit, Échap | reposer l'outil ; Échap : menu |
 | H | aide |
 
-## Le Grand chantier (grand chantier, lot 1)
+## Le Grand chantier (grand chantier, lots 1 et 2)
 
 - Une **grande grotte** de 112 × 90 cases (5 400 cases ouvertes, 4 fois la grotte d'origine), fabriquée par
   `outils/carte_chantier.py` (toujours la même) : du cuivre près du centre, le fer loin, la nacre et les fonds à
   corail près de la mer. Une marée sur trois est grande dès le début.
 - Au centre, le **Grand Phare** à reconstruire en **8 phases** (le but du jeu). Chaque phase demande beaucoup de
-  pièces, apportées par des filaments, et ouvre un **palier**. Ce lot : la phase 1 et le palier 1.
+  pièces, apportées par des filaments, et ouvre un **palier**. Jouables : les phases 1 à 3 et les paliers 1 à 3.
 - Le **Socle** (touche J, ou clic sur le Grand Phare) : les pièces de la phase en cours, et les **jalons** du palier,
   payés avec le stock du Cœur, dans l'ordre qu'on veut (bobineuse, fours, foreuses, logistique, moulins,
   assembleur, nasse, quai).
-- Neuf objectifs pour les premiers pas, puis le Grand Phare.
+- **Pureté des gisements** : pauvre (2 fois plus lent), normal ou pur (2 fois plus rapide). Les gisements purs sont
+  loin du Grand Phare ; la bulle d'un gisement dit sa pureté, et on les reconnaît à leurs gros cristaux.
+- **Filaments Mk2 et Mk3** (2 et 3 fois plus rapides ; bleus, puis violets) : on améliore une ligne en la
+  **retraçant** avec l'outil filament ; les objets en route gardent leur place. Ctrl+Z la remet comme avant.
+- Nouvelles machines : le **constructeur** (G, 2 plaques → 1 poutre), le **fusionneur** (B, plusieurs lignes en
+  une, chacune son tour) et la **passerelle** (N, deux lignes qui se croisent sans se mélanger).
+- Nouvelles pièces : **poutres de fer**, **rotors** (2 poutres + 6 fils) et **cadres de nacre** (1 poutre + 3 nacres),
+  à l'assembleur pour les deux derniers.
+- Seize objectifs pour les premiers pas, puis le Grand Phare.
 
 ## La grotte aux marées (lots 1 à 5)
 
@@ -85,6 +93,7 @@ sh outils/godot.sh godot --headless -s tests/simulation.gd   # les règles
 sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier (vue de dessus)
 sh outils/godot.sh godot --headless -s tests/personne.gd     # la première personne
 sh outils/godot.sh godot --headless -s tests/chantier.gd     # le Grand chantier (règles, sauvegarde compacte)
+sh outils/godot.sh godot --headless -s tests/chantier2.gd    # le lot 2 : pureté, Mk2 et Mk3, fusionneur, passerelle, phases 2 et 3
 sh outils/godot.sh godot --headless -s tests/chantier_jeu.gd # le Grand chantier dans le jeu, temps d'une image
 sh outils/godot.sh godot --headless -s tests/charge.gd       # essai de charge : 3 000 machines, 10 000 filaments
 sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2 | phare | compte | aide | personne | chantier | chantier-personne | socle] [x,z,distance]

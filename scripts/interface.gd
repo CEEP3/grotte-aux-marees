@@ -25,6 +25,7 @@ var qualite_haute := true
 var _stock := {}
 var _lignes_stock := {}
 var _energie_barre: ProgressBar
+var _barre_outils: HBoxContainer
 var _energie_texte: Label
 var _maree_titre: Label
 var _maree_texte: Label
@@ -281,8 +282,9 @@ func _faire_outils(racine: Control) -> void:
 	p.position.y -= 14
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
+	_barre_outils = h
 	p.add_child(h)
-	for t in Donnees.OUTILS + ["demolir"]:
+	for t in Donnees.OUTILS + Donnees.OUTILS_CHANTIER + ["demolir"]:
 		var b := Button.new()
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(90, 58)
@@ -564,7 +566,7 @@ func _faire_aide(racine: Control) -> void:
 		["Alt", "montrer la souris (barre d'outils)"],
 		[_touches_rotation(), "vue de dessus : tourner la vue"],
 		["Molette", "changer d'outil (vue de dessus : zoomer)"],
-		["0 à 9", "choisir un bâtiment"],
+		["0 à 9 (G, B, N)", "choisir un bâtiment"],
 		["Clic sur un quai", "choisir l'ami qui reçoit les colis"],
 		["Clic gauche", "construire (filament : clic et glisser)"],
 		["R (Maj + R)", "tourner le bâtiment"],
@@ -807,7 +809,8 @@ func _texte_aide() -> void:
 	if sim.monde == "chantier":
 		_aide_intro.text = "Le Grand chantier : au centre de la grotte, le Grand Phare est en ruine. Reconstruis-le en 8 phases.\n" + \
 			"La mer entre et ressort : en bas, c'est riche mais noyé à marée haute ; en haut, à l'abri mais plus lent.\n\n" + \
-			"Fais pousser des filaments de la foreuse au four, puis du four au Cœur. Touche J : le Socle et ses jalons."
+			"Fais pousser des filaments de la foreuse au four, puis du four au Cœur. Touche J : le Socle et ses jalons.\n" + \
+			"Un gisement pur va 2 fois plus vite. Retrace une ligne avec un meilleur filament pour l'améliorer."
 	else:
 		_aide_intro.text = "La mer entre et ressort de la grotte. En bas, le cuivre est riche, mais tout y est noyé\n" + \
 			"à marée haute. En haut, c'est à l'abri, mais plus lent. À toi de choisir !\n\n" + \
@@ -894,24 +897,37 @@ func _remplir_socle() -> void:
 	var paliers := {}
 	for j in Donnees.JALONS:
 		paliers[int(j.palier)] = true
+	# Les paliers défilent (ils ne tiendraient pas tous à l'écran) ; un palier terminé tient sur une ligne.
+	var defile := ScrollContainer.new()
+	defile.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	defile.custom_minimum_size = Vector2(0, 300)
+	_socle_v.add_child(defile)
+	var liste := VBoxContainer.new()
+	liste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	liste.add_theme_constant_override("separation", 6)
+	defile.add_child(liste)
+	var gris := Color(0.6, 0.65, 0.7)
 	for p in paliers:
-		_socle_v.add_child(HSeparator.new())
 		if p > sim.palier():
-			_socle_v.add_child(_label("PALIER %d : s'ouvre avec la phase %d du Grand Phare" % [p, p - 1], 13, Color(0.6, 0.65, 0.7)))
+			liste.add_child(_label("PALIER %d : s'ouvre avec la phase %d du Grand Phare" % [p, p - 1], 13, gris))
 			continue
-		_socle_v.add_child(_label("JALONS DU PALIER %d · paye avec le stock du Cœur, dans l'ordre que tu veux" % p, 13, CUIVRE))
+		var du_palier := Donnees.JALONS.filter(func(j): return int(j.palier) == p)
+		if du_palier.all(func(j): return sim.jalons.has(j.id)):
+			liste.add_child(_label("✓ PALIER %d : tous ses jalons sont débloqués" % p, 13, gris))
+			continue
+		liste.add_child(_label("JALONS DU PALIER %d · paye avec le stock du Cœur, dans l'ordre que tu veux" % p, 13, CUIVRE))
 		var grille := GridContainer.new()
 		grille.columns = 2
 		grille.add_theme_constant_override("h_separation", 8)
 		grille.add_theme_constant_override("v_separation", 6)
-		_socle_v.add_child(grille)
-		for j in Donnees.JALONS:
-			if int(j.palier) != p:
-				continue
+		liste.add_child(grille)
+		for j in du_palier:
 			grille.add_child(_bouton_jalon(j))
 	if sim.palier() > paliers.size():
-		_socle_v.add_child(HSeparator.new())
-		_socle_v.add_child(_label("PALIER %d : ses jalons arrivent avec la prochaine mise à jour." % sim.palier(), 13, Color(0.6, 0.65, 0.7)))
+		liste.add_child(_label("PALIER %d : ses jalons arrivent avec la prochaine mise à jour." % sim.palier(), 13, gris))
+	var deja := float(_socle_v.get_meta("defile", 0.0))
+	defile.set_deferred("scroll_vertical", int(deja))
+	defile.get_v_scroll_bar().value_changed.connect(func(v): _socle_v.set_meta("defile", v))
 	var fermer := Button.new()
 	fermer.text = "Fermer (J)"
 	fermer.pressed.connect(func(): _socle.visible = false)
@@ -989,7 +1005,9 @@ func _aide_outil(t: String) -> void:
 	var prix := "Gratuit" if cout.is_empty() else ", ".join(cout.keys().map(func(k): return "%d %s" % [cout[k], String(Donnees.OBJETS[k].nom).to_lower()]))
 	if int(sim.reserve.get(t, 0)) > 0:
 		prix = "%d en réserve" % int(sim.reserve[t])
-	var texte := "%s (%d)\n%s\n%s" % [def.nom, def.touche, def.aide, prix]
+	var texte := "%s (%s)\n%s\n%s" % [def.nom, Donnees.touche(t), def.aide, prix]
+	if t == "filament" and sim.monde == "chantier":
+		texte += "\nNiveau posé : %s (vitesse ×%d). Retracer une ligne l'améliore." % [Donnees.FILAMENTS[sim.niveau_filament() - 1].nom, sim.niveau_filament()]
 	if sim.verrouille(t):
 		texte += "\nVerrouillé : se débloque au Socle du Grand Phare (J)" if sim.monde == "chantier" else "\nVerrouillé : se débloque avec les objectifs"
 	_montrer_bulle(texte)
@@ -1000,6 +1018,8 @@ func _montrer_bulle(texte: String) -> void:
 	_bulle_texte.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if texte.length() > 60 else TextServer.AUTOWRAP_OFF
 	_bulle_texte.custom_minimum_size = Vector2(320, 0) if texte.length() > 60 else Vector2.ZERO
 	_bulle.reset_size()
+	# Un texte qui passe à la ligne n'a sa vraie hauteur qu'une fois sa largeur connue : on remesure à l'image suivante.
+	_bulle.call_deferred("reset_size")
 	_bulle.visible = true
 
 
@@ -1034,22 +1054,34 @@ func _process(delta: float) -> void:
 		_objectif_texte.text = "Le phare brille : %d miroirs. Chaque miroir de plus fait grandir sa lumière !" % int(sim.livres.get("miroir", 0))
 	_objectif_barre.max_value = av.y
 	_objectif_barre.value = av.x
-	for t in Donnees.OUTILS:
+	var outils := sim.outils()
+	var serre := outils.size() > 10
+	for t in Donnees.OUTILS + Donnees.OUTILS_CHANTIER:
 		var b: Button = _boutons[t]
+		b.visible = outils.has(t)
+		b.custom_minimum_size = Vector2(80 if serre else 90, 58)
+		b.add_theme_font_size_override("font_size", 10 if serre else 14)
+		b.clip_text = serre
+		if not b.visible:
+			continue
 		var def: Dictionary = Donnees.BATIMENTS[t]
 		var bas := ""
 		if sim.verrouille(t):
-			bas = "verrouillé"
+			bas = "fermé" if serre else "verrouillé"
 		elif int(sim.reserve.get(t, 0)) > 0:
 			bas = "×%d" % int(sim.reserve[t])
 		elif not def.cout.is_empty():
 			var parts: Array[String] = []
 			for k in def.cout:
 				parts.append("%d %s" % [int(def.cout[k]), {"lingot": "lingots", "plaque": "plaques", "fil": "fils"}.get(k, k)])
-			bas = "\n".join(parts)
-		b.text = "%d %s\n%s" % [def.touche, def.court, bas]
+			bas = parts[0].replace("lingots", "ling.").replace("plaques", "plaq.") if serre else "\n".join(parts)
+		# Barre serrée (Grand chantier) : le nom sur une ligne, la touche et le prix dessous.
+		b.text = (("%s\n%s · %s" if bas != "" else "%s\n%s%s") if serre else "%s %s\n%s") % ([def.court, Donnees.touche(t), bas] if serre else [Donnees.touche(t), def.court, bas])
 		b.disabled = sim.verrouille(t)
-	(_boutons["demolir"] as Button).text = "X  Démolir\n "
+	(_boutons["demolir"] as Button).text = "Démolir\nX" if serre else "X  Démolir\n "
+	(_boutons["demolir"] as Button).custom_minimum_size.x = 56 if serre else 90
+	(_boutons["demolir"] as Button).add_theme_font_size_override("font_size", 10 if serre else 14)
+	_barre_outils.add_theme_constant_override("separation", 3 if serre else 6)
 	while not sim.evenements.is_empty():
 		dire(sim.evenements.pop_front(), 5.0)
 		if sons:

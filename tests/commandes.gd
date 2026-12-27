@@ -103,6 +103,20 @@ func _essais() -> void:
 	dit(not f1.is_empty() and f1.dir == 0 and not f2.is_empty() and f2.dir == 3 and not f3.is_empty() and f3.dir == 3,
 		"filament tracé en L jusqu'au Cœur")
 
+	# Retracer la ligne avec un meilleur filament l'améliore ; Ctrl+Z la remet en Mk1.
+	sim.debloque.append("filament2")
+	var nb_fil := sim.compter("filament")
+	await bouger(Vector2i(16, 8))
+	await bouton(true, Vector2i(16, 8))
+	await bouger(Vector2i(17, 8))
+	await bouger(Vector2i(17, 7))
+	await bouton(false, Vector2i(17, 7))
+	dit(int(sim.a(Vector2i(16, 8)).niv) == 2 and int(sim.a(Vector2i(17, 7)).niv) == 2 and sim.compter("filament") == nb_fil,
+		"retracer la ligne la passe en Mk2, sans filament en plus")
+	await touche(KEY_Z, true)
+	dit(int(sim.a(Vector2i(16, 8)).get("niv", 0)) == 1 and int(sim.a(Vector2i(17, 7)).get("niv", 0)) == 1, "Ctrl+Z la remet en Mk1")
+	sim.debloque.erase("filament2")
+
 	sim.avancer(20.0)
 	dit(int(sim.livres.lingot) >= 6, "les lingots arrivent au Cœur (%d)" % int(sim.livres.lingot))
 
