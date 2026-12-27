@@ -12,6 +12,9 @@ l'abri en hauteur ? C'est le choix au cœur du jeu.
 - **Linux** : `GrotteAuxMarees.x86_64`, à la même adresse (le rendre exécutable : `chmod +x GrotteAuxMarees.x86_64`)
 - Fait pour **PC** (souris et clavier). La partie est gardée sur l'appareil.
 
+Deux mondes : le **Grand chantier** (le jeu long, par défaut pour une nouvelle partie) et la **grotte aux marées**
+d'origine (plus courte), au choix dans le menu (« Recommencer »).
+
 ## Commandes
 
 On joue à la **première personne** (comme Satisfactory) ; **Tab** passe en vue de dessus pour planifier.
@@ -33,7 +36,19 @@ On joue à la **première personne** (comme Satisfactory) ; **Tab** passe en vue
 | Clic droit, Échap | reposer l'outil ; Échap : menu |
 | H | aide |
 
-## Le contenu (lots 1 et 2)
+## Le Grand chantier (grand chantier, lot 1)
+
+- Une **grande grotte** de 112 × 90 cases (5 400 cases ouvertes, 4 fois la grotte d'origine), fabriquée par
+  `outils/carte_chantier.py` (toujours la même) : du cuivre près du centre, le fer loin, la nacre et les fonds à
+  corail près de la mer. Une marée sur trois est grande dès le début.
+- Au centre, le **Grand Phare** à reconstruire en **8 phases** (le but du jeu). Chaque phase demande beaucoup de
+  pièces, apportées par des filaments, et ouvre un **palier**. Ce lot : la phase 1 et le palier 1.
+- Le **Socle** (touche J, ou clic sur le Grand Phare) : les pièces de la phase en cours, et les **jalons** du palier,
+  payés avec le stock du Cœur, dans l'ordre qu'on veut (bobineuse, fours, foreuses, logistique, moulins,
+  assembleur, nasse, quai).
+- Neuf objectifs pour les premiers pas, puis le Grand Phare.
+
+## La grotte aux marées (lots 1 à 5)
 
 - Une grotte de 34 × 40 cases sur trois étages, la mer à l'est, et deux galeries qui s'ouvrent avec les objectifs :
   la **Galerie du Fer** (au sec, loin du Cœur) et la **Lagune de nacre** (presque tout est bas).
@@ -49,7 +64,12 @@ On joue à la **première personne** (comme Satisfactory) ; **Tab** passe en vue
 
 - **Godot 4.8**, GDScript, rendu « Compatibilité » (marche aussi dans le navigateur).
 - Tout est dessiné par le code : aucune image ni aucun modèle importé.
-- `scripts/simulation.gd` : la simulation, **sans affichage**, à pas fixe (20 par seconde), déterministe.
+- `scripts/simulation.gd` : la simulation, **sans affichage**, à pas fixe (10 par seconde), déterministe.
+  Elle tient les très grandes usines : les objets des filaments ne sont suivis qu'au moment où ils arrivent au
+  bout (leur position se calcule), les machines qui attendent leurs ingrédients dorment, et chaque bâtiment retient
+  son voisin de devant. `scripts/carte_chantier.gd` : la grande grotte (fabriquée par l'outil).
+- `scripts/monde.gd` dessine les machines en une fois par sorte de pièce (MultiMesh) ; seules celles proches de
+  l'explorateur sont des modèles animés ; les filaments sont dessinés par zones de 16 × 16 cases.
   `scripts/donnees.gd` : bâtiments, recettes, objectifs et carte (tout ce qui se règle).
 - `scripts/monde.gd` (3D), `camera.gd`, `construction.gd`, `interface.gd`, `sons.gd` (sons fabriqués au démarrage),
   `main.gd` (sauvegarde, absence), `compte.gd` (compte joueur du studio), `en_ligne.gd` (sauvegarde en ligne,
@@ -64,7 +84,10 @@ sh outils/godot.sh godot --headless --import                 # une fois
 sh outils/godot.sh godot --headless -s tests/simulation.gd   # les règles
 sh outils/godot.sh godot --headless -s tests/commandes.gd    # souris et clavier (vue de dessus)
 sh outils/godot.sh godot --headless -s tests/personne.gd     # la première personne
-sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2 | phare | compte | aide | personne] [x,z,distance]
+sh outils/godot.sh godot --headless -s tests/chantier.gd     # le Grand chantier (règles, sauvegarde compacte)
+sh outils/godot.sh godot --headless -s tests/chantier_jeu.gd # le Grand chantier dans le jeu, temps d'une image
+sh outils/godot.sh godot --headless -s tests/charge.gd       # essai de charge : 3 000 machines, 10 000 filaments
+sh outils/godot.sh xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- capture build/cap/image.png 100   # [lot2 | phare | compte | aide | personne | chantier | chantier-personne | socle] [x,z,distance]
 sh outils/exporter.sh                                         # build/web : version web, .exe Windows, Linux
 ```
 

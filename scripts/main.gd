@@ -31,8 +31,12 @@ func _ready() -> void:
 	var absence := 0.0
 	if args.size() >= 2 and args[0] == "capture":
 		_capture = args[1]
-		sim = Simulation.new()
-		demo(sim)
+		var chantier := args.size() >= 4 and args[3] in ["chantier", "chantier-personne", "socle"]
+		sim = Simulation.new(true, "chantier" if chantier else "grotte")
+		if chantier:
+			demo_chantier(sim)
+		else:
+			demo(sim)
 		if args.size() >= 4 and (args[3] == "lot2" or args[3] == "phare"):
 			demo_lot2(sim)
 		if args.size() >= 4 and args[3] == "phare":
@@ -46,12 +50,12 @@ func _ready() -> void:
 	add_child(monde)
 	cam = CameraGrotte.new()
 	cam.limites = Rect2(2, 2, sim.larg - 4, sim.haut - 4)
-	cam.cible = Vector3(17.5, 0.5, 9.5)
+	cam.cible = sim.depart()
 	cam.sim = sim
 	cam.monde = monde
 	cam.mode = String(_reglages.get_value("jeu", "vue", "personne"))
 	if _capture != "":
-		cam.mode = "personne" if args.size() >= 4 and args[3] == "personne" else "dessus"
+		cam.mode = "personne" if args.size() >= 4 and args[3] in ["personne", "chantier-personne"] else "dessus"
 	add_child(cam)
 	construction = Construction.new(sim, monde, cam)
 	add_child(construction)
@@ -90,7 +94,11 @@ func _ready() -> void:
 		_reglages.set_value("jeu", "guide", oui)
 		_reglages.save(REGLAGES))
 	interface.emplacement_demande.connect(changer_emplacement)
-	cam.ui_bloque = func(): return interface.menu_ouvert() or interface.aide_visible() or (en_ligne != null and en_ligne.ouvert())
+	cam.ui_bloque = func(): return interface.menu_ouvert() or interface.aide_visible() or interface.socle_ouvert() \
+		or (en_ligne != null and en_ligne.ouvert())
+	construction.socle_clique.connect(func():
+		if not interface.socle_ouvert():
+			interface.basculer_socle())
 	interface.resume_emplacement = resume_emplacement
 	interface.emplacement = emplacement
 	en_ligne.actif = emplacement == 1
@@ -120,6 +128,22 @@ func _ready() -> void:
 			cam._derniere_cible = cam.cible
 			cam.lacet = float(args[4].split(",")[2]) if args.size() >= 5 else 0.25
 			cam.tangage = -0.18
+		elif args.size() >= 4 and args[3] == "chantier-personne":
+			# Debout au sud du Grand Phare, face au nord.
+			var p := sim.grand_phare_case
+			var x := p.x + 1.5 - 1.0
+			var z := p.y + 8.5
+			cam.pieds = Vector3(x, cam._hauteur_sous(Vector2(x, z)), z)
+			cam.cible = Vector3(x, 0.5, z)
+			cam._derniere_cible = cam.cible
+			cam.lacet = 0.1
+			cam.tangage = -0.05
+		elif args.size() >= 4 and (args[3] == "chantier" or args[3] == "socle"):
+			cam.cible = Vector3(sim.grand_phare_case.x + 1.5, 0.5, sim.grand_phare_case.y + 1.5)
+			cam.distance = 24.0
+			cam.distance_cible = 24.0
+			if args[3] == "socle":
+				interface.basculer_socle()
 		elif args.size() >= 4 and args[3] == "compte":
 			sim.debloque.append("quai")
 			sim.stock.lingot = 50
@@ -213,12 +237,17 @@ func _charger() -> Array:
 	if FileAccess.file_exists(nom):
 		var texte := FileAccess.get_file_as_string(nom)
 		var d = JSON.parse_string(texte)
-		if d is Dictionary and int(d.get("version", 0)) == 1:
+		if d is Dictionary and int(d.get("version", 0)) in [1, 2]:
 			var s := Simulation.depuis_dict(d)
 			var absence := Time.get_unix_time_from_system() - float(d.get("date", Time.get_unix_time_from_system()))
 			return [s, maxf(0.0, absence)]
 		push_warning("Sauvegarde illisible : nouvelle partie")
-	return [Simulation.new(), 0.0]
+	return [Simulation.new(true, monde_neuf()), 0.0]
+
+
+## Le monde d'une nouvelle partie : le Grand chantier (réglable pour les essais : jeu/monde_neuf).
+func monde_neuf() -> String:
+	return String(_reglages.get_value("jeu", "monde_neuf", "chantier"))
 
 
 func _annoncer_absence(secondes: float) -> void:
@@ -245,8 +274,12 @@ func _qualite(haute: bool) -> void:
 
 
 func _changer_sim(s: Simulation) -> void:
+	var autre_monde := sim == null or s.monde != sim.monde or s.larg != sim.larg
 	sim = s
 	cam.sim = sim
+	cam.limites = Rect2(2, 2, sim.larg - 4, sim.haut - 4)
+	if autre_monde:
+		cam.cible = sim.depart()
 	monde.changer_sim(sim)
 	construction.changer_sim(sim)
 	interface.changer_sim(sim)
@@ -265,17 +298,21 @@ func changer_vitesse() -> void:
 
 ## « objectif 5 / 18 », « vide » ou « terminée » : pour les boutons des parties du menu.
 func resume_emplacement(n: int) -> String:
-	var nb := Donnees.OBJECTIFS.size()
 	var obj := -1
+	var m := "grotte"
 	if n == emplacement:
 		obj = sim.objectif
+		m = sim.monde
 	elif FileAccess.file_exists(fichier(n)):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(fichier(n)))
 		if d is Dictionary:
 			obj = int(d.get("objectif", 0))
+			m = String(d.get("monde", "grotte"))
 	if obj < 0:
 		return "vide"
-	return "terminée" if obj >= nb else "objectif %d / %d" % [obj + 1, nb]
+	var nb := (Donnees.OBJECTIFS_CHANTIER if m == "chantier" else Donnees.OBJECTIFS).size()
+	var nom := "Chantier" if m == "chantier" else "Grotte"
+	return "%s : %s" % [nom, "terminée" if obj >= nb else "%d / %d" % [obj + 1, nb]]
 
 
 ## Passer à une autre partie : celle-ci est sauvegardée, l'autre reprend (ou commence si elle est vide).
@@ -293,19 +330,22 @@ func changer_emplacement(n: int) -> void:
 	en_ligne.actif = n == 1
 	if n == 1:
 		en_ligne.reverifier()
-	interface.dire("Partie %d%s" % [n, " : nouvelle grotte" if vide else ""], 3.0)
+	interface.dire("Partie %d%s" % [n, " : un nouveau Grand chantier" if vide and sim.monde == "chantier" else (" : nouvelle grotte" if vide else "")], 3.0)
 	if float(lu[1]) > 60.0:
 		_annoncer_absence(float(lu[1]))
 
 
-func _recommencer() -> void:
-	_changer_sim(Simulation.new())
-	interface.dire("Nouvelle partie : la grotte est à toi.")
+func _recommencer(m := "chantier") -> void:
+	_changer_sim(Simulation.new(true, m))
+	if m == "chantier":
+		interface.dire("Le Grand chantier commence : reconstruis le Grand Phare. Touche J : le Socle et ses jalons.", 6.0)
+	else:
+		interface.dire("Nouvelle partie : la grotte est à toi.")
 
 
 ## La partie trouvée en ligne remplace celle de l'appareil ; le temps écoulé depuis compte comme une absence.
 func _reprendre_en_ligne(d: Dictionary) -> void:
-	if int(d.get("version", 0)) != 1:
+	if not int(d.get("version", 0)) in [1, 2]:
 		interface.dire("La partie en ligne est illisible : on garde celle-ci.")
 		return
 	if emplacement != 1:              # la partie en ligne est celle de la partie 1
@@ -323,6 +363,95 @@ func _reprendre_en_ligne(d: Dictionary) -> void:
 
 
 # --- Démonstration (captures et essais) -----------------------------------------------------------
+
+## Le Grand chantier en cours : quelques chaînes foreuse → four → Cœur tracées toutes seules, et le Socle entamé.
+static func demo_chantier(s: Simulation) -> void:
+	s.stock.lingot = 300
+	s.stock.fil = 120
+	s.stock.plaque = 60
+	s.acheter_jalon("bobinage")
+	s.acheter_jalon("fonderie")
+	s.acheter_jalon("marees")
+	s.reserve["four"] = 12
+	s.reserve["foreuse"] = 12
+	var coeur := Vector2i(-1, -1)
+	for b in s.batiments.values():
+		if b.type == "coeur":
+			coeur = b.c
+	var gisements := []
+	for y in s.haut:
+		for x in s.larg:
+			var c := Vector2i(x, y)
+			if s.sorte_gisement(c) == 1 and not s.cases.has(c):
+				gisements.append(c)
+	gisements.sort_custom(func(a, b): return Vector2(a - coeur).length() < Vector2(b - coeur).length())
+	var faites := 0
+	for g in gisements:
+		if faites >= 5:
+			break
+		if _chaine(s, g, coeur):
+			faites += 1
+	# Des moulins sur les cases basses les plus proches du Cœur.
+	var basses := []
+	for y in s.haut:
+		for x in s.larg:
+			var c := Vector2i(x, y)
+			if s.peut_placer("moulin", c) == "":
+				basses.append(c)
+	basses.sort_custom(func(a, b): return Vector2(a - coeur).length() < Vector2(b - coeur).length())
+	for i in mini(5, basses.size()):
+		s.placer("moulin", basses[i], 0)
+	s.phase_livre = {"plaque": 62, "fil": 140, "circuit": 8}
+	s.objectif = 8
+
+
+## Une foreuse sur le gisement g, puis un chemin de filaments jusqu'au Cœur avec un four au milieu.
+static func _chaine(s: Simulation, g: Vector2i, coeur: Vector2i) -> bool:
+	var cibles := {}
+	for c in s.cellules("coeur", coeur):
+		cibles[c] = true
+	var libre := func(c: Vector2i) -> bool:
+		return s.dans(c) and s.h(c) >= 0 and not s.cases.has(c) and s.sorte_gisement(c) == 0
+	for d in 4:
+		var depart: Vector2i = g + Simulation.DIRS[d]
+		if not libre.call(depart):
+			continue
+		# Le plus court chemin de cases libres jusqu'à une case voisine du Cœur.
+		var avant := {depart: depart}
+		var file: Array[Vector2i] = [depart]
+		var fin := Vector2i(-1, -1)
+		while not file.is_empty() and fin.x < 0:
+			var c: Vector2i = file.pop_front()
+			for k in Simulation.DIRS:
+				if cibles.has(c + k):
+					fin = c
+					break
+				var n: Vector2i = c + k
+				if not avant.has(n) and libre.call(n) and avant.size() < 4000:
+					avant[n] = c
+					file.append(n)
+		if fin.x < 0:
+			continue
+		var chemin: Array[Vector2i] = [fin]
+		while chemin[0] != depart:
+			chemin.push_front(avant[chemin[0]])
+		if chemin.size() < 4 or chemin.size() > 40:
+			continue
+		s.placer("foreuse", g, d)
+		var milieu := chemin.size() / 2
+		for i in chemin.size():
+			var c: Vector2i = chemin[i]
+			var suivant: Vector2i
+			if i + 1 < chemin.size():
+				suivant = chemin[i + 1]
+			else:
+				for k in Simulation.DIRS:
+					if cibles.has(c + k):
+						suivant = c + k
+			var dir := Simulation.DIRS.find(suivant - c)
+			s.placer("four" if i == milieu else "filament", c, dir)
+		return true
+	return false
 
 ## Une petite usine toute faite : chaîne sûre en haut, chaîne riche en bas, moulin et coffre.
 static func demo(s: Simulation) -> void:

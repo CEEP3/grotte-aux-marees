@@ -61,6 +61,11 @@ func touche(k: Key, ctrl := false) -> void:
 
 func _essais() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://partie.json"))
+	# Ces essais se jouent dans la grotte aux marées (une nouvelle partie commence sinon le Grand chantier).
+	var cfg := ConfigFile.new()
+	cfg.load("user://reglages.cfg")
+	cfg.set_value("jeu", "monde_neuf", "grotte")
+	cfg.save("user://reglages.cfg")
 	jeu = load("res://scenes/main.tscn").instantiate()
 	root.add_child(jeu)
 	await dors(5)
@@ -165,7 +170,7 @@ func _essais() -> void:
 	var clic_carte := InputEventMouseButton.new()
 	clic_carte.button_index = MOUSE_BUTTON_LEFT
 	clic_carte.pressed = true
-	clic_carte.position = Vector2(20, 30) * Interface.CARTE_PX
+	clic_carte.position = Vector2(20, 30) * jeu.interface.carte_px()
 	jeu.interface._clic_carte(clic_carte)
 	dit(absf(jeu.cam.cible.x - 20.0) < 0.1 and absf(jeu.cam.cible.z - 30.0) < 0.1, "clic sur la mini-carte : la caméra y va")
 	jeu.interface._t_carte = 1.0
@@ -186,10 +191,10 @@ func _essais() -> void:
 	var objectif_1 := sim.objectif
 	jeu.changer_emplacement(2)
 	dit(jeu.emplacement == 2 and jeu.sim != sim and jeu.sim.compter("four") == 0, "partie 2 : une nouvelle grotte")
-	dit(jeu.resume_emplacement(1) == "objectif %d / %d" % [objectif_1 + 1, Donnees.OBJECTIFS.size()], "le menu résume la partie 1")
+	dit(jeu.resume_emplacement(1) == "Grotte : %d / %d" % [objectif_1 + 1, Donnees.OBJECTIFS.size()], "le menu résume la partie 1")
 	jeu.changer_emplacement(1)
 	dit(jeu.emplacement == 1 and jeu.sim.compter("four") == 1, "retour à la partie 1, telle qu'on l'a laissée")
-	dit(jeu.resume_emplacement(2) == "objectif 1 / %d" % Donnees.OBJECTIFS.size(), "la partie 2 est gardée")
+	dit(jeu.resume_emplacement(2) == "Grotte : 1 / %d" % Donnees.OBJECTIFS.size(), "la partie 2 est gardée")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://partie-2.json"))
 	sim = jeu.sim
 

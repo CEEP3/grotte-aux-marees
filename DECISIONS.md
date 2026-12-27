@@ -66,3 +66,16 @@
 - **La vue de dessus reste** (Tab) : pour planifier une grande usine, rien ne remplace une vue d'ensemble.
 - **Souris capturée seulement après un clic** dans la grotte (obligatoire dans le navigateur), et libérée dès qu'un
   panneau s'ouvre ou qu'on tient Alt.
+- **27/12/2026, grand chantier lot 1** (validé : « Ok pour le lot 1 »). **Deux mondes** dans le même jeu : le Grand
+  chantier pour toute nouvelle partie, la grotte aux marées gardée telle quelle (les anciennes parties s'y
+  poursuivent, « Recommencer » propose les deux).
+- **Grande grotte fabriquée une fois** par un outil (graine fixe) et rangée dans le jeu, plutôt que tirée au hasard
+  à chaque partie : tout le monde a la même, on peut la tester, et les essais vérifient qu'on peut marcher partout.
+- **Pas de 0,1 s** (au lieu de 0,05) : deux fois moins de calcul ; l'affichage reste fluide (il glisse entre deux pas).
+- **Objets des filaments calculés, pas déplacés** : chaque objet retient où et quand il est entré ; la simulation
+  ne s'en occupe qu'à son arrivée au bout. C'est le plus gros gain des grandes usines.
+- **Les machines lointaines sont dessinées ensemble** (MultiMesh), les proches (16 cases) restent animées ; les
+  objets en route ne sont dessinés qu'autour de ce qu'on regarde (30 à 70 cases selon la hauteur de la caméra).
+- **Jalons payés avec le stock du Cœur** (comme le HUB de Satisfactory) ; **phases du Grand Phare livrées par
+  filaments** (comme l'ascenseur spatial). Les phases 2 à 8 sont nommées mais arrivent aux lots suivants.
+- **Format de sauvegarde 2** (compact) ; le format 1 se lit toujours. Le serveur accepte les deux.

@@ -76,6 +76,10 @@ const BATIMENTS := {
 		"nom": "Phare englouti", "court": "Phare", "cout": {},
 		"aide": "Il ne prend que les miroirs. Chaque étape rallume un peu plus sa lumière.",
 	},
+	"grand_phare": {
+		"nom": "Grand Phare", "court": "Grand Phare", "cout": {},
+		"aide": "Le grand but du chantier. Il prend les pièces de la phase en cours (touche J pour les voir).",
+	},
 	"coeur": {
 		"nom": "Cœur de la grotte", "court": "Cœur", "cout": {},
 		"aide": "Tout ce qui arrive ici est livré. Il donne un peu d'énergie.",
@@ -98,6 +102,58 @@ const RECETTES := {
 
 ## Bâtiments offerts au départ (en réserve). Démolir un bâtiment le remet en réserve.
 const RESERVE_DEPART := {"foreuse": 2, "four": 1, "moulin": 1, "coffre": 1}
+
+## Grand chantier : bâtiments offerts au départ (la grotte est plus grande, le fer est loin).
+const RESERVE_CHANTIER := {"foreuse": 3, "four": 2, "moulin": 2, "coffre": 1}
+
+## Grand chantier : le Grand Phare se reconstruit en 8 phases ; chaque phase terminée ouvre un palier de jalons.
+## Les phases 2 à 8 (sans « demande ») arrivent avec les prochains lots.
+const PHASES := [
+	{"nom": "Les fondations", "demande": {"plaque": 150, "fil": 300, "circuit": 40},
+		"bravo": "Les fondations du Grand Phare sont posées : phase 1 sur 8 terminée ! La suite arrive dans les prochaines mises à jour."},
+	{"nom": "La tour de pierre"},
+	{"nom": "L'escalier de nacre"},
+	{"nom": "La salle des machines"},
+	{"nom": "La chambre des lentilles"},
+	{"nom": "Le mécanisme d'horlogerie"},
+	{"nom": "La grande lanterne"},
+	{"nom": "L'allumage"},
+]
+
+## Grand chantier : les jalons du Socle, payés avec le stock du Cœur, dans l'ordre que le joueur veut.
+## debloque : bâtiments verrouillés ; reserve : bâtiments offerts ; energie_max : réserve d'énergie en plus.
+const JALONS := [
+	{"id": "bobinage", "palier": 1, "nom": "Bobinage", "cout": {"lingot": 25}, "debloque": ["bobineuse"],
+		"texte": "La bobineuse (touche 4) étire les lingots en fils."},
+	{"id": "fonderie", "palier": 1, "nom": "Fonderie", "cout": {"lingot": 50}, "reserve": {"four": 3},
+		"texte": "3 fours offerts."},
+	{"id": "extraction", "palier": 1, "nom": "Extraction", "cout": {"lingot": 60, "fil": 20}, "reserve": {"foreuse": 4},
+		"texte": "4 foreuses offertes."},
+	{"id": "logistique", "palier": 1, "nom": "Logistique", "cout": {"lingot": 40, "fil": 40},
+		"debloque": ["repartiteur"], "reserve": {"coffre": 3}, "texte": "Le répartiteur (touche 7) et 3 coffres offerts."},
+	{"id": "marees", "palier": 1, "nom": "Moulins de marée", "cout": {"lingot": 60, "fil": 30},
+		"reserve": {"moulin": 4}, "energie_max": 300.0, "texte": "4 moulins offerts et 300 d'énergie de réserve en plus."},
+	{"id": "assemblage", "palier": 1, "nom": "Assemblage", "cout": {"plaque": 40, "fil": 60}, "debloque": ["assembleur"],
+		"texte": "L'assembleur (touche 8) : circuits, lentilles, lanternes."},
+	{"id": "nacre", "palier": 1, "nom": "Pêche à la nacre", "cout": {"plaque": 30, "circuit": 10}, "debloque": ["nasse"],
+		"texte": "La nasse à nacre (touche 9), sur les bancs de nacre près de la mer."},
+	{"id": "colis", "palier": 1, "nom": "Colis entre amis", "cout": {"lingot": 60, "fil": 30}, "debloque": ["quai"],
+		"texte": "Le quai des colis (touche 0)."},
+]
+
+## Grand chantier : les premiers pas, puis le grand but.
+const OBJECTIFS_CHANTIER := [
+	{"texte": "Pose une foreuse sur un gisement de cuivre, près du Grand Phare", "poser": "foreuse", "nombre": 1},
+	{"texte": "Pose un four-champignon", "poser": "four", "nombre": 1},
+	{"texte": "Relie foreuse → four → Cœur avec des filaments, et livre 10 lingots", "livrer": "lingot", "nombre": 10},
+	{"texte": "Construis un moulin à marée sur une case basse", "poser": "moulin", "nombre": 1},
+	{"texte": "Ouvre le Socle du Grand Phare (touche J) et débloque un premier jalon", "jalons": 1, "nombre": 1,
+		"bravo": "Premier jalon ! Les autres, c'est toi qui choisis dans quel ordre."},
+	{"texte": "Le fer est loin du phare : explore la grotte, puis livre 20 plaques de fer", "livrer": "plaque", "nombre": 20},
+	{"texte": "Débloque l'assembleur au Socle (jalon « Assemblage »)", "jalon": "assemblage", "nombre": 1},
+	{"texte": "Assemble des circuits (1 plaque + 3 fils) et livres-en 10", "livrer": "circuit", "nombre": 10},
+	{"texte": "Grand Phare, phase 1 : apporte-lui ses pièces avec des filaments (touche J pour la liste)", "phase": 1, "nombre": 1},
+]
 
 ## debloque : une clé ou une liste de clés (bâtiments verrouillés, « galerie2 », « galerie3 »).
 const OBJECTIFS := [

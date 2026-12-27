@@ -59,6 +59,11 @@ func placer(cam: CameraGrotte, x: float, z: float) -> void:
 func _essais() -> void:
 	for f in ["user://partie.json", "user://reglages.cfg"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	# Ces essais se jouent dans la grotte aux marées (une nouvelle partie commence sinon le Grand chantier).
+	var cfg := ConfigFile.new()
+	cfg.load("user://reglages.cfg")
+	cfg.set_value("jeu", "monde_neuf", "grotte")
+	cfg.save("user://reglages.cfg")
 	jeu = load("res://scenes/main.tscn").instantiate()
 	root.add_child(jeu)
 	await dors(5)

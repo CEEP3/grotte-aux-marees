@@ -3,7 +3,7 @@
 class_name Simulation
 extends RefCounted
 
-const PAS := 0.05
+const PAS := 0.1
 const CYCLE := 150.0              ## durée d'une marée complète, en secondes
 const T_BASSE := 55.0             ## marée basse : 0 → 55 s
 const T_MONTEE := 20.0            ## la mer monte : 55 → 75 s
@@ -44,7 +44,12 @@ var zone := PackedByteArray()          ## 0 grotte de départ, 2 ou 3 : galerie 
 var gisement := PackedByteArray()      ## 0 rien, 1 cuivre, 2 fer, 3 nacre, 4 corail-lumière
 var profond := PackedByteArray()       ## 1 : fond du phare (ne découvre qu'aux grandes marées)
 var phare_case := Vector2i(-1, -1)
-var grandes_marees := false            ## vrai quand le Phare englouti est ouvert
+var grand_phare_case := Vector2i(-1, -1)
+var grandes_marees := false            ## vrai quand le Phare englouti est ouvert (toujours dans le Grand chantier)
+var monde := "grotte"                  ## « grotte » (la grotte aux marées) ou « chantier » (le Grand chantier)
+var jalons: Array = []                 ## Grand chantier : les jalons débloqués au Socle
+var phase := 0                         ## Grand chantier : phases du Grand Phare terminées
+var phase_livre := {}                  ## Grand chantier : pièces déjà apportées pour la phase en cours
 var batiments := {}        ## id → Dictionary
 var cases := {}            ## Vector2i → id
 var prochain_id := 1
@@ -70,12 +75,22 @@ var _machines: Array = []
 var _filaments: Array = []
 var _moulins: Array = []
 var _tic := 0
+enum {K_AUTRE, K_COFFRE, K_NASSE, K_FOREUSE, K_RECETTE}
+var _echeances := {}       ## pas → filaments dont le premier objet arrive au bout à ce pas
+var _eau_bas := false      ## l'eau couvre les cases basses (ce pas)
+var _eau_profond := false  ## l'eau couvre les fonds du phare (ce pas)
 var _chargement := false
 
 
-func _init(avec_coeur := true) -> void:
-	charger_carte(Donnees.CARTE, Donnees.ZONES, avec_coeur)
-	reserve = Donnees.RESERVE_DEPART.duplicate()
+func _init(avec_coeur := true, m := "grotte") -> void:
+	monde = m
+	if monde == "chantier":
+		grandes_marees = true
+		charger_carte(CarteChantier.CARTE, [], avec_coeur)
+		reserve = Donnees.RESERVE_CHANTIER.duplicate()
+	else:
+		charger_carte(Donnees.CARTE, Donnees.ZONES, avec_coeur)
+		reserve = Donnees.RESERVE_DEPART.duplicate()
 	for t in Donnees.OBJETS:
 		stock[t] = 0
 		livres[t] = 0
@@ -118,8 +133,12 @@ func charger_carte(lignes: Array, zones: Array, avec_coeur := true) -> void:
 				coeur = Vector2i(x, y)
 			if ch == "L" and phare_case.x < 0:
 				phare_case = Vector2i(x, y)
+			if ch == "G":
+				grand_phare_case = Vector2i(x, y)
 	if avec_coeur and coeur.x >= 0:
 		_ajouter("coeur", coeur, 1)
+	if avec_coeur and grand_phare_case.x >= 0:
+		_ajouter("grand_phare", grand_phare_case, 1)
 
 
 func ouvrir_galerie(n: int) -> void:
@@ -246,6 +265,12 @@ func noyee(c: Vector2i) -> bool:
 	return h(c) == 0 and eau > (SEUIL_PROFOND if est_profond(c) else SEUIL_NOYE)
 
 
+## Noyé ou pas, d'après ce que le bâtiment a retenu (cases basses, fond du phare) et l'eau de ce pas.
+func _noye_vite(b: Dictionary) -> bool:
+	var bas: int = b._bas
+	return (bas == 1 and _eau_bas) or (bas == 2 and _eau_profond)
+
+
 func est_noye(b: Dictionary) -> bool:
 	for c in cellules(b.type, b.c):
 		if noyee(c):
@@ -256,7 +281,23 @@ func est_noye(b: Dictionary) -> bool:
 # --- Construire et démolir ------------------------------------------------------------------------
 
 func taille(type: String) -> Vector2i:
+	if type == "grand_phare":
+		return Vector2i(3, 3)
 	return Vector2i(2, 2) if type == "coeur" or type == "phare" else Vector2i(1, 1)
+
+
+## Les bâtiments fixes, qu'on ne pose ni ne démolit.
+static func fixe(type: String) -> bool:
+	return type == "coeur" or type == "phare" or type == "grand_phare"
+
+
+## Où l'explorateur arrive dans une nouvelle partie.
+func depart() -> Vector3:
+	if monde == "chantier":
+		for b in batiments.values():
+			if b.type == "coeur":
+				return Vector3(b.c.x + 1.0, 0.5, b.c.y + 4.5)
+	return Vector3(17.5, 0.5, 9.5)
 
 
 func cellules(type: String, c: Vector2i) -> Array[Vector2i]:
@@ -281,7 +322,7 @@ func verrouille(type: String) -> bool:
 
 ## Rend "" si on peut construire ici, sinon la raison, à montrer au joueur.
 func peut_placer(type: String, c: Vector2i) -> String:
-	if not Donnees.BATIMENTS.has(type) or type == "coeur" or type == "phare":
+	if not Donnees.BATIMENTS.has(type) or fixe(type):
 		return "Impossible"
 	if verrouille(type):
 		return "Pas encore débloqué"
@@ -324,15 +365,14 @@ func placer(type: String, c: Vector2i, dir: int) -> int:
 func _ajouter(type: String, c: Vector2i, dir: int) -> int:
 	var id := prochain_id
 	prochain_id += 1
-	var b := {
-		"id": id, "type": type, "c": c, "dir": posmod(dir, 4), "entree": {}, "sortie": [], "depuis": [],
-		"progres": 0.0, "en_cours": false, "recette": "", "etat": "", "objets": [], "tour": 0,
-		"entree_dir": posmod(dir + 2, 4), "dest": "",
-	}
+	var b := _nouveau(id, type, c, dir)
 	batiments[id] = b
 	for k in cellules(type, c):
 		cases[k] = id
-	_changement()
+	version += 1
+	_liste_de(type).append(b)   # les identifiants croissent : la liste reste dans l'ordre
+	_preparer(b)
+	_liens_autour(type, c)
 	return id
 
 
@@ -341,7 +381,7 @@ func retirer(id: int) -> bool:
 	if not batiments.has(id):
 		return false
 	var b: Dictionary = batiments[id]
-	if b.type == "coeur" or b.type == "phare":
+	if fixe(b.type):
 		return false
 	if b.type == "coffre":
 		for t in b.sortie:
@@ -355,7 +395,13 @@ func retirer(id: int) -> bool:
 	for k in cellules(b.type, b.c):
 		cases.erase(k)
 	batiments.erase(id)
-	_changement()
+	version += 1
+	var liste := _liste_de(b.type)
+	for i in liste.size():
+		if liste[i].id == id:
+			liste.remove_at(i)
+			break
+	_liens_autour(b.type, b.c)
 	return true
 
 
@@ -373,6 +419,7 @@ func _changement() -> void:
 	_machines.clear()
 	_filaments.clear()
 	_moulins.clear()
+	_autres.clear()
 	var ids := batiments.keys()
 	ids.sort()
 	for id in ids:
@@ -383,28 +430,79 @@ func _changement() -> void:
 			_moulins.append(b)
 		elif MACHINES.has(b.type):
 			_machines.append(b)
+		else:
+			_autres.append(b)
 	_recalculer_liens()
+
+
+## La liste des bâtiments qui travaillent à chaque pas, selon leur sorte (une liste à part pour le reste).
+var _autres: Array = []
+func _liste_de(type: String) -> Array:
+	if type == "filament":
+		return _filaments
+	if type == "moulin":
+		return _moulins
+	return _machines if MACHINES.has(type) else _autres
+
+
+## Un bâtiment posé ou démoli ne change que les liens des bâtiments sur ses cases et autour.
+func _liens_autour(type: String, c: Vector2i) -> void:
+	var vus := {}
+	for k0 in cellules(type, c):
+		for k in [k0, k0 + DIRS[0], k0 + DIRS[1], k0 + DIRS[2], k0 + DIRS[3]]:
+			var v := a(k)
+			if v.is_empty() or vus.has(v.id):
+				continue
+			vus[v.id] = true
+			v["_v"] = cases.get(devant(v), 0)
+			if v.type == "filament":
+				_lien(v)
+
+
+## Ce qui ne change presque jamais, gardé dans le bâtiment pour aller vite à chaque pas :
+## sa définition, son énergie, sa durée de travail (foreuse, nasse) et s'il peut être noyé.
+func _preparer(b: Dictionary) -> void:
+	var def: Dictionary = Donnees.BATIMENTS.get(b.type, {})
+	b["_def"] = def
+	b["_e"] = float(def.get("energie", 0.0))
+	var bas := 0
+	for k in cellules(b.type, b.c):
+		if h(k) == 0:
+			bas = 2 if est_profond(k) and bas != 1 else 1
+	b["_bas"] = bas
+	b["_duree"] = duree(b)
+	b["_k"] = {"coffre": K_COFFRE, "nasse": K_NASSE, "foreuse": K_FOREUSE}.get(b.type, K_RECETTE if def.has("recettes") else K_AUTRE)
+	b["_dort"] = false
+	var g := sorte_gisement(b.c)
+	b["_produit"] = Donnees.GISEMENTS.get(g, "")
+	b["_v"] = cases.get(devant(b), 0)   # le numéro du voisin de devant (0 : personne)
 
 
 ## Pour chaque filament, le côté par lequel les objets arrivent (pour le dessin et le trajet des objets).
 func _recalculer_liens() -> void:
+	for b in batiments.values():
+		_preparer(b)
 	for f in _filaments:
-		var arriere := posmod(f.dir + 2, 4)
-		var choix := -1
-		for d in [arriere, posmod(f.dir + 1, 4), posmod(f.dir + 3, 4)]:
-			var v := a(f.c + DIRS[d])
-			if v.is_empty():
-				continue
-			if v.type == "filament" and v.c + DIRS[v.dir] == f.c:
-				choix = d
-				break
-			if AVEC_SORTIE.has(v.type) and devant(v) == f.c:
-				choix = d
-				break
-			if v.type == "repartiteur":
-				choix = d
-				break
-		f.entree_dir = choix if choix >= 0 else arriere
+		_lien(f)
+
+
+func _lien(f: Dictionary) -> void:
+	var arriere := posmod(f.dir + 2, 4)
+	var choix := -1
+	for d in [arriere, posmod(f.dir + 1, 4), posmod(f.dir + 3, 4)]:
+		var v := a(f.c + DIRS[d])
+		if v.is_empty():
+			continue
+		if v.type == "filament" and v.c + DIRS[v.dir] == f.c:
+			choix = d
+			break
+		if AVEC_SORTIE.has(v.type) and devant(v) == f.c:
+			choix = d
+			break
+		if v.type == "repartiteur":
+			choix = d
+			break
+	f.entree_dir = choix if choix >= 0 else arriere
 
 
 # --- Le temps qui passe ---------------------------------------------------------------------------
@@ -419,6 +517,8 @@ func pas() -> void:
 	_tic += 1
 	temps += PAS
 	eau = niveau_eau()
+	_eau_bas = eau > SEUIL_NOYE
+	_eau_profond = eau > SEUIL_PROFOND
 	var ph: String = maree().phase
 	production = ENERGIE_COEUR
 	for m in _moulins:
@@ -437,8 +537,7 @@ func pas() -> void:
 			_repartir(b)
 		else:
 			_machine(b)
-	for f in _filaments:
-		_filament(f)
+	_filaments_du_pas()
 	if temps - _cycle_debut >= FENETRE:
 		debit = _cycle_livres.duplicate()
 		_cycle_livres.clear()
@@ -447,23 +546,31 @@ func pas() -> void:
 
 
 func _machine(b: Dictionary) -> void:
-	_pousser(b)
-	if b.type == "coffre":
-		b.etat = "plein" if b.sortie.size() >= COFFRE_MAX else ("vide" if b.sortie.is_empty() else "marche")
+	var sortie_b: Array = b.sortie
+	if not sortie_b.is_empty():
+		var id: int = b._v
+		if id != 0 and _donner_a(b.c, batiments[id], b.dir, sortie_b[0]):
+			sortie_b.pop_front()
+	var k: int = b._k
+	if k == K_COFFRE:
+		b.etat = "plein" if sortie_b.size() >= COFFRE_MAX else ("vide" if sortie_b.is_empty() else "marche")
 		return
-	if b.type == "nasse":
-		if not est_noye(b):
+	if k == K_NASSE:
+		if not _noye_vite(b):
 			b.etat = "a_sec"
 			return
-	elif est_noye(b):
+	elif _noye_vite(b):
 		b.etat = "noye"
 		return
-	if b.sortie.size() >= SORTIE_MAX:
+	if sortie_b.size() >= SORTIE_MAX:
 		b.etat = "bloque"
 		return
-	var def: Dictionary = Donnees.BATIMENTS[b.type]
 	if not b.en_cours:
-		if def.has("recettes"):
+		if k == K_RECETTE:
+			if b._dort:          # rien de nouveau n'est arrivé depuis la dernière fois : inutile de chercher
+				b.etat = "attend"
+				return
+			var def: Dictionary = b._def
 			var choisie := ""
 			for r in def.recettes:
 				if _peut_faire(b, r):
@@ -471,31 +578,34 @@ func _machine(b: Dictionary) -> void:
 					break
 			if choisie == "":
 				b.etat = "attend"
+				b._dort = true
 				return
 			var entree: Dictionary = Donnees.RECETTES[choisie].entree
 			for t in entree:
 				b.entree[t] = int(b.entree[t]) - int(entree[t])
 			b.recette = choisie
+			b._duree = Donnees.RECETTES[choisie].duree
 		b.en_cours = true
 		b.progres = 0.0
-	var besoin: float = def.energie * PAS
+	var e: float = b._e
+	var besoin: float = e * PAS
 	if energie < besoin:
 		b.etat = "energie"
 		return
 	energie -= besoin
-	consommation += def.energie
+	consommation += e
 	b.etat = "marche"
-	b.progres += PAS / duree(b)
+	b.progres += PAS / float(b._duree)
 	if b.progres >= 1.0 - 0.0001:
 		b.progres = 0.0
 		b.en_cours = false
-		if b.type == "foreuse" or b.type == "nasse":
-			b.sortie.append(Donnees.GISEMENTS[sorte_gisement(b.c)])
+		if k != K_RECETTE:
+			sortie_b.append(b._produit)
 		else:
 			var sortie: Dictionary = Donnees.RECETTES[b.recette].sortie
 			for t in sortie:
 				for i in int(sortie[t]):
-					b.sortie.append(t)
+					sortie_b.append(t)
 
 
 func _peut_faire(b: Dictionary, r: String) -> bool:
@@ -524,20 +634,27 @@ func duree(b: Dictionary) -> float:
 func _pousser(b: Dictionary) -> void:
 	if b.sortie.is_empty():
 		return
-	if _donner(b.c, devant(b), b.dir, b.sortie[0]):
+	var id: int = b._v
+	if id != 0 and _donner_a(b.c, batiments[id], b.dir, b.sortie[0]):
 		b.sortie.pop_front()
 
 
 ## Donne l'objet t, depuis la case « de », à la case « vers » (dans la direction d). Rend vrai si c'est fait.
 func _donner(de: Vector2i, vers: Vector2i, d: int, t: String) -> bool:
-	var v := a(vers)
+	return _donner_a(de, a(vers), d, t)
+
+
+func _donner_a(de: Vector2i, v: Dictionary, d: int, t: String) -> bool:
 	if v.is_empty():
 		return false
 	if v.type == "filament":
 		if v.dir == posmod(d + 2, 4):
 			return false
-		if v.objets.is_empty() or v.objets[0].p >= ESPACE:
-			v.objets.insert(0, {"t": t, "p": 0.0, "q": -VITESSE * PAS, "n": _tic})
+		if _place_entree(v) >= ESPACE:
+			var vide: bool = v.objets.is_empty()
+			v.objets.insert(0, {"t": t, "b": 0.0, "k": _tic})
+			if vide:
+				_planifier(v)
 			return true
 		return false
 	if accepte(v, t, de):
@@ -567,49 +684,92 @@ func _repartir(b: Dictionary) -> void:
 	b.etat = "bloque"
 
 
-func _filament(f: Dictionary) -> void:
+# Les objets sur les filaments ne sont pas déplacés à chaque pas : chacun retient où il était (b) au pas k,
+# et sa position s'en déduit (il avance à VITESSE, sans rattraper celui de devant ni dépasser le bout).
+# La simulation ne s'occupe d'un filament qu'au pas où son premier objet arrive au bout (son « échéance »),
+# puis à chaque pas tant que ce premier objet ne peut pas passer (filament bouché).
+
+## Les positions des objets d'un filament au pas t (qui peut être fractionnaire, pour le dessin).
+func positions(f: Dictionary, t: float) -> PackedFloat32Array:
 	var objets: Array = f.objets
-	var limite := INF
-	var i := objets.size() - 1
-	while i >= 0:
-		var o: Dictionary = objets[i]
-		if int(o.get("n", -1)) == _tic:
-			limite = o.p
-			i -= 1
+	var n := objets.size()
+	var res := PackedFloat32Array()
+	res.resize(n)
+	var av := VITESSE * PAS
+	var limite := 1.0 + ESPACE
+	var j := n - 1
+	while j >= 0:
+		var o: Dictionary = objets[j]
+		var p := minf(float(o.b) + (t - float(o.k)) * av, limite - ESPACE)
+		res[j] = p
+		limite = p
+		j -= 1
+	return res
+
+
+## La position de l'objet le plus en arrière (pour savoir s'il y a de la place à l'entrée).
+func _place_entree(v: Dictionary) -> float:
+	if v.objets.is_empty():
+		return INF
+	return positions(v, _tic)[0]
+
+
+## Prévoit le pas où le premier objet du filament arrivera au bout.
+func _planifier(f: Dictionary, au_plus_tot := 0) -> void:
+	if f.objets.is_empty():
+		return
+	var o: Dictionary = f.objets[f.objets.size() - 1]
+	var t := int(o.k) + int(ceil((1.0 - float(o.b)) / (VITESSE * PAS) - 0.0001))
+	t = maxi(t, maxi(au_plus_tot, _tic + 1))
+	f["_ech"] = t
+	if _echeances.has(t):
+		_echeances[t].append(f.id)
+	else:
+		_echeances[t] = [f.id]
+
+
+## Les filaments dont c'est l'échéance : le premier objet passe à la case suivante, ou attend.
+func _filaments_du_pas() -> void:
+	var liste: Array = _echeances.get(_tic, [])
+	if liste.is_empty():
+		return
+	_echeances.erase(_tic)
+	liste.sort()
+	var av := VITESSE * PAS
+	for id in liste:
+		var f: Dictionary = batiments.get(id, {})
+		if f.is_empty() or int(f.get("_ech", -1)) != _tic or f.objets.is_empty():
 			continue
-		o.q = o.p
-		var cible: float = o.p + VITESSE * PAS
-		if limite == INF:
-			if cible >= 1.0:
-				if _transferer(f, o, cible - 1.0):
-					objets.remove_at(i)
-					i -= 1
-					continue
-				cible = 1.0
+		var objets: Array = f.objets
+		var der := objets.size() - 1
+		var o: Dictionary = objets[der]
+		var libre := float(o.b) + (_tic - float(o.k)) * av
+		var pos := positions(f, _tic)
+		if _transferer(f, o, clampf(libre - 1.0, 0.0, av)):
+			objets.remove_at(der)
+			for j in der:
+				objets[j].b = pos[j]
+				objets[j].k = _tic
+			_planifier(f)
 		else:
-			cible = minf(cible, limite - ESPACE)
-		o.p = maxf(o.p, cible)
-		limite = o.p
-		i -= 1
+			_planifier(f, _tic + 1)
 
 
 func _transferer(f: Dictionary, o: Dictionary, reste: float) -> bool:
-	var v := a(f.c + DIRS[f.dir])
-	if v.is_empty():
+	var id: int = f._v
+	if id == 0:
 		return false
+	var v: Dictionary = batiments[id]
 	if v.type == "filament":
 		if v.dir == posmod(f.dir + 2, 4):
 			return false
-		var p := reste
-		if not v.objets.is_empty():
-			p = minf(p, v.objets[0].p - ESPACE)
+		var p := minf(reste, _place_entree(v) - ESPACE)
 		if p < 0.0:
 			return false
-		var deja: float = o.p - o.q
-		o.p = p
-		o.q = p - maxf(deja, VITESSE * PAS)
-		o.n = _tic
-		v.objets.insert(0, o)
+		var vide: bool = v.objets.is_empty()
+		v.objets.insert(0, {"t": o.t, "b": p, "k": _tic})
+		if vide:
+			_planifier(v)
 		return true
 	if accepte(v, o.t, f.c):
 		_livrer(v, o.t, f.c)
@@ -635,6 +795,8 @@ func accepte(b: Dictionary, t: String, depuis: Vector2i) -> bool:
 			return t != "miroir"
 		"phare":
 			return t == "miroir"
+		"grand_phare":
+			return int(phase_demande().get(t, 0)) > int(phase_livre.get(t, 0))
 		"repartiteur":
 			return b.sortie.size() < REPARTITEUR_MAX
 		"coffre":
@@ -655,6 +817,9 @@ func _livrer(b: Dictionary, t: String, depuis: Vector2i) -> void:
 			livres[t] = int(livres.get(t, 0)) + 1
 			_cycle_livres[t] = int(_cycle_livres.get(t, 0)) + 1
 			b.progres = 1.0
+		"grand_phare":
+			phase_livre[t] = int(phase_livre.get(t, 0)) + 1
+			b.progres = 1.0
 		"coffre":
 			b.sortie.append(t)
 		"repartiteur":
@@ -662,6 +827,7 @@ func _livrer(b: Dictionary, t: String, depuis: Vector2i) -> void:
 			b.depuis.append(depuis)
 		_:
 			b.entree[t] = int(b.entree.get(t, 0)) + 1
+			b._dort = false
 
 
 func _livrer_coeur(t: String) -> void:
@@ -745,20 +911,45 @@ func compter(type: String) -> int:
 	return n
 
 
+## La liste des objectifs de ce monde.
+func objectifs() -> Array:
+	return Donnees.OBJECTIFS_CHANTIER if monde == "chantier" else Donnees.OBJECTIFS
+
+
 func avancement_objectif() -> Vector2i:
-	if objectif >= Donnees.OBJECTIFS.size():
+	var liste := objectifs()
+	if objectif >= liste.size():
 		return Vector2i(1, 1)
-	var o: Dictionary = Donnees.OBJECTIFS[objectif]
-	var fait := compter(o.poser) if o.has("poser") else int(livres.get(o.livrer, 0))
-	return Vector2i(mini(fait, o.nombre), o.nombre)
+	var o: Dictionary = liste[objectif]
+	var fait := 0
+	var nombre := int(o.nombre)
+	if o.has("poser"):
+		fait = compter(o.poser)
+	elif o.has("jalons"):
+		fait = jalons.size()
+	elif o.has("jalon"):
+		fait = 1 if jalons.has(o.jalon) else 0
+	elif o.has("phase"):
+		# Les pièces apportées pour la phase demandée (toutes, si elle est déjà terminée).
+		var dem := phase_demande(int(o.phase) - 1)
+		nombre = 0
+		for t in dem:
+			nombre += int(dem[t])
+			fait += int(dem[t]) if phase >= int(o.phase) else mini(int(phase_livre.get(t, 0)), int(dem[t]))
+		nombre = maxi(nombre, 1)
+	else:
+		fait = int(livres.get(o.livrer, 0))
+	return Vector2i(mini(fait, nombre), nombre)
 
 
 func _verifier_objectif() -> void:
-	while objectif < Donnees.OBJECTIFS.size():
+	_verifier_phase()
+	var liste := objectifs()
+	while objectif < liste.size():
 		var av := avancement_objectif()
 		if av.x < av.y:
 			return
-		var o: Dictionary = Donnees.OBJECTIFS[objectif]
+		var o: Dictionary = liste[objectif]
 		_debloquer(o)
 		evenements.append(o.get("bravo", "Objectif atteint : %s" % o.texte))
 		objectif += 1
@@ -783,6 +974,83 @@ func decouvert(t: String) -> bool:
 	return Donnees.OBJETS_DEPART.has(t) or int(livres.get(t, 0)) > 0 or int(stock.get(t, 0)) > 0
 
 
+# --- Le Grand Phare et les jalons (Grand chantier) ------------------------------------------------
+
+## Les pièces demandées pour la phase n (par défaut celle en cours) ; {} si elle n'existe pas encore.
+func phase_demande(n := -1) -> Dictionary:
+	var k := phase if n < 0 else n
+	if monde != "chantier" or k >= Donnees.PHASES.size():
+		return {}
+	return Donnees.PHASES[k].get("demande", {})
+
+
+## Le palier le plus haut ouvert : le palier 1 au départ, un de plus à chaque phase terminée.
+func palier() -> int:
+	return phase + 1
+
+
+func _verifier_phase() -> void:
+	var dem := phase_demande()
+	if dem.is_empty():
+		return
+	for t in dem:
+		if int(phase_livre.get(t, 0)) < int(dem[t]):
+			return
+	var p: Dictionary = Donnees.PHASES[phase]
+	phase += 1
+	phase_livre = {}
+	evenements.append(String(p.get("bravo", "Phase %d du Grand Phare terminée !" % phase)))
+
+
+func jalon(id: String) -> Dictionary:
+	for j in Donnees.JALONS:
+		if j.id == id:
+			return j
+	return {}
+
+
+## Rend "" si on peut débloquer ce jalon maintenant, sinon la raison.
+func peut_jalon(id: String) -> String:
+	var j := jalon(id)
+	if j.is_empty() or monde != "chantier":
+		return "Impossible"
+	if jalons.has(id):
+		return "Déjà débloqué"
+	if int(j.palier) > palier():
+		return "Palier %d : termine d'abord la phase %d du Grand Phare" % [int(j.palier), int(j.palier) - 1]
+	var cout: Dictionary = j.cout
+	for t in cout:
+		if int(stock.get(t, 0)) < int(cout[t]):
+			return "Il manque %d %s" % [int(cout[t]) - int(stock.get(t, 0)), String(Donnees.OBJETS[t].nom).to_lower()]
+	return ""
+
+
+## Paie le jalon avec le stock du Cœur et applique ce qu'il débloque.
+func acheter_jalon(id: String) -> bool:
+	if peut_jalon(id) != "":
+		return false
+	var j := jalon(id)
+	for t in j.cout:
+		stock[t] = int(stock[t]) - int(j.cout[t])
+	jalons.append(id)
+	_effet_jalon(j, true)
+	evenements.append("Jalon débloqué : %s. %s" % [j.nom, j.texte])
+	_verifier_objectif()
+	return true
+
+
+## Ce que donne un jalon. Au chargement d'une partie, les cadeaux (déjà dans la réserve) ne sont pas redonnés.
+func _effet_jalon(j: Dictionary, cadeaux: bool) -> void:
+	for cle in j.get("debloque", []):
+		if not debloque.has(cle):
+			debloque.append(cle)
+	energie_max += float(j.get("energie_max", 0.0))
+	if cadeaux:
+		var r: Dictionary = j.get("reserve", {})
+		for t in r:
+			reserve[t] = int(reserve.get(t, 0)) + int(r[t])
+
+
 # --- Le guide de l'objectif -----------------------------------------------------------------------
 
 ## Pour chaque objectif « livrer », la sorte de gisement à exploiter d'abord (0 : aucune en particulier).
@@ -792,10 +1060,13 @@ const GUIDE_GISEMENT := {"lingot": 1, "fil": 1, "plaque": 2, "circuit": 2, "lent
 ## La case où aller pour l'objectif en cours, ou (-1, -1) si le joueur n'a pas besoin d'aide pour le trouver :
 ## un gisement libre de la bonne sorte (le plus proche du Cœur) tant qu'aucune machine n'en exploite, ou le phare.
 func cible_guide() -> Vector2i:
-	if objectif >= Donnees.OBJECTIFS.size():
+	var liste := objectifs()
+	if objectif >= liste.size():
 		return Vector2i(-1, -1)
-	var o: Dictionary = Donnees.OBJECTIFS[objectif]
+	var o: Dictionary = liste[objectif]
 	var g := 0
+	if o.has("phase"):
+		return grand_phare_case + Vector2i(1, 1) if grand_phare_case.x >= 0 else Vector2i(-1, -1)
 	if o.has("poser"):
 		g = {"foreuse": 1, "nasse": 3}.get(o.poser, 0)
 	elif o.has("livrer"):
@@ -807,7 +1078,7 @@ func cible_guide() -> Vector2i:
 	for b in batiments.values():
 		if (b.type == "foreuse" or b.type == "nasse") and sorte_gisement(b.c) == g:
 			return Vector2i(-1, -1)
-	var coeur := Vector2i(17, 5)
+	var coeur := Vector2i(17, 5) if monde == "grotte" else grand_phare_case
 	for b in batiments.values():
 		if b.type == "coeur":
 			coeur = b.c
@@ -846,26 +1117,80 @@ func appliquer_absence(secondes: float) -> Dictionary:
 
 # --- Sauvegarde -----------------------------------------------------------------------------------
 
+## Format 2 (compact, lot 1 du grand chantier) : un bâtiment = [id, type, x, y, dir], suivi seulement de ce qui
+## n'est pas vide ; les filaments à part (id, x, y, dir à la suite), et les objets en route à part.
+## Le format 1 (lots 1 à 5 de la grotte) se lit toujours.
+const FORMAT := 2
+
+
 func vers_dict() -> Dictionary:
 	var bats := []
-	for id in batiments:
+	var fils := []
+	var objs := []
+	var ids := batiments.keys()
+	ids.sort()
+	for id in ids:
 		var b: Dictionary = batiments[id]
-		bats.append({
-			"id": b.id, "type": b.type, "x": b.c.x, "y": b.c.y, "dir": b.dir, "entree": b.entree,
-			"sortie": b.sortie, "depuis": b.depuis.map(func(v): return [v.x, v.y]), "progres": b.progres,
-			"en_cours": b.en_cours, "recette": b.recette, "tour": b.tour, "dest": b.get("dest", ""),
-			"objets": b.objets.map(func(o): return [o.t, o.p]),
-		})
-	return {
-		"version": 1, "temps": temps, "stock": stock, "livres": livres, "reserve": reserve,
+		if b.type == "filament":
+			fils.append_array([b.id, b.c.x, b.c.y, b.dir])
+			if not b.objets.is_empty():
+				var pos := positions(b, _tic)
+				for j in pos.size():
+					objs.append([b.id, b.objets[j].t, snappedf(pos[j], 0.001)])
+			continue
+		var e := [b.id, b.type, b.c.x, b.c.y, b.dir]
+		var plus := {}
+		var ent := {}
+		for t in b.entree:
+			if int(b.entree[t]) > 0:
+				ent[t] = int(b.entree[t])
+		if not ent.is_empty():
+			plus["e"] = ent
+		if not b.sortie.is_empty():
+			plus["s"] = b.sortie
+		if b.type == "repartiteur" and not b.depuis.is_empty():
+			plus["d"] = b.depuis.map(func(v): return [v.x, v.y])
+		if b.en_cours:
+			plus["c"] = 1
+			plus["p"] = snappedf(float(b.progres), 0.0001)
+		if b.recette != "":
+			plus["r"] = b.recette
+		if int(b.tour) != 0:
+			plus["t"] = b.tour
+		if String(b.get("dest", "")) != "":
+			plus["q"] = b.dest
+		if not plus.is_empty():
+			e.append(plus)
+		bats.append(e)
+	var d := {
+		"version": FORMAT, "monde": monde, "temps": temps, "stock": stock, "livres": livres, "reserve": reserve,
 		"debloque": debloque, "energie": energie, "objectif": objectif, "debit": debit,
 		"cycle_livres": _cycle_livres, "cycle_debut": _cycle_debut, "prochain_id": prochain_id, "fenetre": FENETRE,
-		"batiments": bats,
+		"batiments": bats, "filaments": fils, "objets": objs,
+	}
+	if monde == "chantier":
+		d["jalons"] = jalons
+		d["phase"] = phase
+		d["phase_livre"] = phase_livre
+	return d
+
+
+## Le nombre de bâtiments d'une partie sauvegardée (pour les résumés, sans la charger).
+static func compter_sauvegarde(d: Dictionary) -> int:
+	return Array(d.get("batiments", [])).size() + Array(d.get("filaments", [])).size() / 4
+
+
+static func _nouveau(id: int, type: String, c: Vector2i, dir: int) -> Dictionary:
+	return {
+		"id": id, "type": type, "c": c, "dir": posmod(dir, 4), "entree": {}, "sortie": [], "depuis": [],
+		"progres": 0.0, "en_cours": false, "recette": "", "etat": "", "objets": [], "tour": 0,
+		"entree_dir": posmod(dir + 2, 4), "dest": "",
 	}
 
 
 static func depuis_dict(d: Dictionary) -> Simulation:
-	var s := Simulation.new(false)
+	var m := String(d.get("monde", "grotte"))
+	var s := Simulation.new(false, "chantier" if m == "chantier" else "grotte")
 	s._chargement = true
 	s.temps = float(d.get("temps", 0.0))
 	for cle in ["stock", "livres"]:
@@ -879,12 +1204,13 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 		s.reserve[t] = int(r[t])
 	s.energie = float(d.get("energie", 60.0))
 	s.objectif = int(d.get("objectif", 0))
+	var liste := s.objectifs()
 	# Les déblocages des objectifs déjà atteints (y compris ceux ajoutés depuis la sauvegarde).
 	for cle in d.get("debloque", []):
 		s.debloque.append(String(cle))
 	var avant: Array = s.debloque.duplicate()
-	for i in mini(s.objectif, Donnees.OBJECTIFS.size()):
-		var o: Dictionary = Donnees.OBJECTIFS[i]
+	for i in mini(s.objectif, liste.size()):
+		var o: Dictionary = liste[i]
 		s._debloquer(o)
 		# Un déblocage ajouté par une mise à jour (objectif déjà atteint) : on l'annonce.
 		if o.has("debloque") and o.has("bravo"):
@@ -896,6 +1222,16 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 	for cle in s.debloque:
 		if String(cle).begins_with("galerie"):
 			s.ouvrir_galerie(int(String(cle).substr(7)))
+	if s.monde == "chantier":
+		for id in d.get("jalons", []):
+			var j := s.jalon(String(id))
+			if not j.is_empty() and not s.jalons.has(j.id):
+				s.jalons.append(j.id)
+				s._effet_jalon(j, false)
+		s.phase = int(d.get("phase", 0))
+		var pl: Dictionary = d.get("phase_livre", {})
+		for t in pl:
+			s.phase_livre[t] = int(pl[t])
 	s.debit = {}
 	var db: Dictionary = d.get("debit", {})
 	var fois := 1 if d.has("fenetre") else GRANDE_TOUS   # avant le lot 4, le débit couvrait une seule marée
@@ -905,39 +1241,81 @@ static func depuis_dict(d: Dictionary) -> Simulation:
 	for t in cl:
 		s._cycle_livres[t] = int(cl[t])
 	s._cycle_debut = float(d.get("cycle_debut", 0.0))
+	var format := int(d.get("version", 1))
 	for e in d.get("batiments", []):
-		var id := int(e.id)
-		var b := {
-			"id": id, "type": String(e.type), "c": Vector2i(int(e.x), int(e.y)), "dir": int(e.dir),
-			"entree": {}, "sortie": Array(e.get("sortie", [])), "depuis": [], "progres": float(e.get("progres", 0.0)),
-			"en_cours": bool(e.get("en_cours", false)), "recette": String(e.get("recette", "")), "etat": "",
-			"objets": [], "tour": int(e.get("tour", 0)), "entree_dir": 0, "dest": String(e.get("dest", "")),
-		}
+		var b := _lire_v2(e) if format >= 2 else _lire_v1(e)
+		if b.is_empty() or not Donnees.BATIMENTS.has(b.type):
+			continue
 		# Partie du lot 1 : chaque machine ne connaissait qu'une recette.
-		if b.en_cours and b.recette == "" and Donnees.BATIMENTS.has(b.type) and Donnees.BATIMENTS[b.type].has("recettes"):
+		if b.en_cours and b.recette == "" and Donnees.BATIMENTS[b.type].has("recettes"):
 			b.recette = Donnees.BATIMENTS[b.type].recettes[0]
-		for v in e.get("depuis", []):
-			b.depuis.append(Vector2i(int(v[0]), int(v[1])))
 		while b.depuis.size() < b.sortie.size():
 			b.depuis.append(b.c)
-		var ent: Dictionary = e.get("entree", {})
-		for t in ent:
-			b.entree[t] = int(ent[t])
-		for o in e.get("objets", []):
-			b.objets.append({"t": String(o[0]), "p": float(o[1]), "q": float(o[1]), "n": -1})
-		s.batiments[id] = b
+		s.batiments[b.id] = b
 		for k in s.cellules(b.type, b.c):
-			s.cases[k] = id
+			s.cases[k] = b.id
+	if format >= 2:
+		var f: Array = d.get("filaments", [])
+		for i in range(0, f.size() - 3, 4):
+			var b := _nouveau(int(f[i]), "filament", Vector2i(int(f[i + 1]), int(f[i + 2])), int(f[i + 3]))
+			s.batiments[b.id] = b
+			s.cases[b.c] = b.id
+		for o in d.get("objets", []):
+			var fb: Dictionary = s.batiments.get(int(o[0]), {})
+			if not fb.is_empty() and fb.type == "filament":
+				fb.objets.append({"t": String(o[1]), "b": float(o[2]), "k": 0})
 	s.prochain_id = maxi(int(d.get("prochain_id", 1)), s.batiments.size() + 1)
 	for id in s.batiments:
 		s.prochain_id = maxi(s.prochain_id, int(id) + 1)
 	if s.compter("coeur") == 0:
-		var neuve := Simulation.new(true)
+		var neuve := Simulation.new(true, s.monde)
 		for id in neuve.batiments:
 			var b: Dictionary = neuve.batiments[id]
-			s._ajouter("coeur", b.c, 1)
+			if b.type == "coeur":
+				s._ajouter("coeur", b.c, 1)
+	if s.grand_phare_case.x >= 0 and s.compter("grand_phare") == 0:
+		s._ajouter("grand_phare", s.grand_phare_case, 1)
 	s._chargement = false
 	s._assurer_phare()
 	s.eau = s.niveau_eau()
 	s._changement()
+	for f in s._filaments:
+		s._planifier(f)
 	return s
+
+
+static func _lire_v1(e: Dictionary) -> Dictionary:
+	var b := _nouveau(int(e.id), String(e.type), Vector2i(int(e.x), int(e.y)), int(e.dir))
+	b.sortie = Array(e.get("sortie", []))
+	b.progres = float(e.get("progres", 0.0))
+	b.en_cours = bool(e.get("en_cours", false))
+	b.recette = String(e.get("recette", ""))
+	b.tour = int(e.get("tour", 0))
+	b.dest = String(e.get("dest", ""))
+	for v in e.get("depuis", []):
+		b.depuis.append(Vector2i(int(v[0]), int(v[1])))
+	var ent: Dictionary = e.get("entree", {})
+	for t in ent:
+		b.entree[t] = int(ent[t])
+	for o in e.get("objets", []):
+		b.objets.append({"t": String(o[0]), "b": float(o[1]), "k": 0})
+	return b
+
+
+static func _lire_v2(e) -> Dictionary:
+	if not (e is Array) or e.size() < 5:
+		return {}
+	var b := _nouveau(int(e[0]), String(e[1]), Vector2i(int(e[2]), int(e[3])), int(e[4]))
+	var plus: Dictionary = e[5] if e.size() > 5 and e[5] is Dictionary else {}
+	var ent: Dictionary = plus.get("e", {})
+	for t in ent:
+		b.entree[t] = int(ent[t])
+	b.sortie = Array(plus.get("s", []))
+	for v in plus.get("d", []):
+		b.depuis.append(Vector2i(int(v[0]), int(v[1])))
+	b.en_cours = int(plus.get("c", 0)) == 1
+	b.progres = float(plus.get("p", 0.0))
+	b.recette = String(plus.get("r", ""))
+	b.tour = int(plus.get("t", 0))
+	b.dest = String(plus.get("q", ""))
+	return b
